@@ -802,11 +802,11 @@
     function updateDeckButtons() {
       const busy = sayButton.disabled;
       if (japanese) {
-        const wordPassed = bestScore(word) > JAPANESE_PASS_MATCH;
+        const wordPassed = bestScore(word) >= JAPANESE_PASS_MATCH;
         nextButton.disabled = busy || !wordPassed || japaneseDay.ranks.length < 2;
         nextDayButton.disabled = busy || !canOpenJapaneseDay();
         const tips = [];
-        if (japaneseDay.ranks.length > 1 && !wordPassed) tips.push("Match above " + JAPANESE_PASS_MATCH + "% to unlock Next.");
+        if (japaneseDay.ranks.length > 1 && !wordPassed) tips.push("Get " + JAPANESE_PASS_MATCH + "% or higher on this word to unlock Next.");
         if (japaneseDay.nextIndex < japaneseWords.length && !canOpenJapaneseDay()) {
           tips.push("Get " + PASS_COUNT + " words to " + JAPANESE_PASS_MATCH + "% to open the next day.");
         }
@@ -920,7 +920,7 @@
           "deck: pass on " + passed + "/" + japaneseDay.ranks.length
         ];
         if (problem) lines.push("problem: " + problem);
-        const wordPassed = match > JAPANESE_PASS_MATCH;
+        const wordPassed = match >= JAPANESE_PASS_MATCH;
         lines.push(wordPassed ? "word result: PASS" : "PASS rule: " + JAPANESE_PASS_RULE);
         lines.push(passed >= PASS_COUNT ? "→ PASS" : "→ NOT YET");
         writeResultLines(lines, different);
