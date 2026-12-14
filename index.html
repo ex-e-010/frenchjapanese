@@ -802,11 +802,15 @@
     function updateDeckButtons() {
       const busy = sayButton.disabled;
       if (japanese) {
-        nextButton.disabled = busy || japaneseDay.ranks.length < 2;
+        const wordPassed = bestScore(word) > JAPANESE_PASS_MATCH;
+        nextButton.disabled = busy || !wordPassed || japaneseDay.ranks.length < 2;
         nextDayButton.disabled = busy || !canOpenJapaneseDay();
-        deckHelp.textContent = japaneseDay.ranks.length && japaneseDay.nextIndex < japaneseWords.length && !canOpenJapaneseDay()
-          ? "Get " + PASS_COUNT + " words to " + JAPANESE_PASS_MATCH + "% to open the next day."
-          : "";
+        const tips = [];
+        if (japaneseDay.ranks.length > 1 && !wordPassed) tips.push("Match above " + JAPANESE_PASS_MATCH + "% to unlock Next.");
+        if (japaneseDay.nextIndex < japaneseWords.length && !canOpenJapaneseDay()) {
+          tips.push("Get " + PASS_COUNT + " words to " + JAPANESE_PASS_MATCH + "% to open the next day.");
+        }
+        deckHelp.textContent = tips.join(" ");
         return;
       }
       const wordPassed = bestScore(word) >= PASS_MATCH;
