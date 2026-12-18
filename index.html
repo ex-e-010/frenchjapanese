@@ -452,13 +452,106 @@
     const PACK_CODE = "fr";
     const pack = window.SAYIT_PACKS?.[PACK_CODE];
     const japanesePack = window.SAYIT_PACKS?.ja;
-    const japaneseWords = japanesePack?.words ?? [];
-    const kanjiReadings = new Map(japaneseWords
+    const travelPhrases = [
+      ["いくらですか", "ikura desu ka", "How much is it?"],
+      ["ありがとうございます", "arigatō gozaimasu", "Thank you"],
+      ["すみません", "sumimasen", "Excuse me"],
+      ["これをください", "kore o kudasai", "I'd like this, please"],
+      ["カードで払えますか", "kādo de haraemasu ka", "Can I pay by card?"],
+      ["袋はいりません", "fukuro wa irimasen", "I don't need a bag"],
+      ["トイレはどこですか", "toire wa doko desu ka", "Where is the restroom?"],
+      ["英語を話せますか", "eigo o hanasemasu ka", "Do you speak English?"],
+      ["もう一度お願いします", "mō ichido onegai shimasu", "One more time, please"],
+      ["ゆっくり話してください", "yukkuri hanashite kudasai", "Please speak slowly"],
+      ["わかりません", "wakarimasen", "I don't understand"],
+      ["道に迷いました", "michi ni mayoimashita", "I'm lost"],
+      ["助けてください", "tasukete kudasai", "Please help me"],
+      ["ここに行きたいです", "koko ni ikitai desu", "I'd like to go here"],
+      ["何番線ですか", "nanbansen desu ka", "Which platform?"],
+      ["この電車は東京駅に行きますか", "kono densha wa tōkyō eki ni ikimasu ka", "Does this train go to Tokyo Station?"],
+      ["次の駅で降ります", "tsugi no eki de orimasu", "I'm getting off at the next station"],
+      ["ここで止めてください", "koko de tomete kudasai", "Please stop here"],
+      ["予約しています", "yoyaku shite imasu", "I have a reservation"],
+      ["荷物を預けられますか", "nimotsu o azukeraremasu ka", "Can I leave my luggage here?"],
+      ["二人です", "futari desu", "A table for two"],
+      ["おすすめは何ですか", "osusume wa nan desu ka", "What do you recommend?"],
+      ["お水をください", "omizu o kudasai", "Water, please"],
+      ["お会計お願いします", "okaikei onegai shimasu", "The bill, please"],
+      ["おいしかったです", "oishikatta desu", "That was delicious"],
+      ["ごちそうさまでした", "gochisōsama deshita", "Thank you for the meal"],
+      ["写真を撮ってもいいですか", "shashin o totte mo ii desu ka", "May I take a photo?"],
+      ["何時に閉まりますか", "nanji ni shimarimasu ka", "What time do you close?"],
+      ["大丈夫です", "daijōbu desu", "I'm okay, thanks"],
+      ["お願いします", "onegai shimasu", "Please (when asking for a favor)"],
+      ["改札はどこですか", "kaisatsu wa doko desu ka", "Where is the ticket gate?"],
+      ["メニューをください", "menyū o kudasai", "A menu, please"],
+      ["英語のメニューはありますか", "eigo no menyū wa arimasu ka", "Do you have an English menu?"],
+      ["終電は何時ですか", "shūden wa nanji desu ka", "What time is the last train?"],
+      ["ここに座ってもいいですか", "koko ni suwatte mo ii desu ka", "May I sit here?"],
+      ["出口はどこですか", "deguchi wa doko desu ka", "Where is the exit?"],
+      ["お箸をください", "ohashi o kudasai", "Chopsticks, please"],
+      ["空室はありますか", "kūshitsu wa arimasu ka", "Do you have any vacant rooms?"],
+      ["チェックアウトは何時ですか", "chekkuauto wa nanji desu ka", "What time is checkout?"],
+      ["試着してもいいですか", "shichaku shite mo ii desu ka", "May I try this on?"],
+      ["バス停はどこですか", "basutei wa doko desu ka", "Where is the bus stop?"],
+      ["レシートをください", "reshīto o kudasai", "A receipt, please"],
+      ["小さいサイズはありますか", "chiisai saizu wa arimasu ka", "Do you have a smaller size?"],
+      ["朝食は何時ですか", "chōshoku wa nanji desu ka", "What time is breakfast?"],
+      ["ここで待ってもいいですか", "koko de matte mo ii desu ka", "May I wait here?"],
+      ["薬局はどこですか", "yakkyoku wa doko desu ka", "Where is the pharmacy?"],
+      ["地図をください", "chizu o kudasai", "A map, please"],
+      ["充電器はありますか", "jūdenki wa arimasu ka", "Do you have a charger?"],
+      ["次のバスは何時ですか", "tsugi no basu wa nanji desu ka", "What time is the next bus?"],
+      ["中に入ってもいいですか", "naka ni haitte mo ii desu ka", "May I go inside?"],
+      ["交番はどこですか", "kōban wa doko desu ka", "Where is the police box?"],
+      ["タオルをください", "taoru o kudasai", "A towel, please"],
+      ["禁煙席はありますか", "kin'en seki wa arimasu ka", "Do you have non-smoking seats?"],
+      ["出発は何時ですか", "shuppatsu wa nanji desu ka", "What time is departure?"],
+      ["窓を開けてもいいですか", "mado o akete mo ii desu ka", "May I open the window?"],
+      ["両替所はどこですか", "ryōgaejo wa doko desu ka", "Where is the currency exchange?"],
+      ["お茶をください", "ocha o kudasai", "Tea, please"],
+      ["無料のワイファイはありますか", "muryō no waifai wa arimasu ka", "Do you have free Wi-Fi?"],
+      ["最終入場は何時ですか", "saishū nyūjō wa nanji desu ka", "What time is last admission?"],
+      ["これを使ってもいいですか", "kore o tsukatte mo ii desu ka", "May I use this?"],
+      ["エレベーターはどこですか", "erebētā wa doko desu ka", "Where is the elevator?"],
+      ["スプーンをください", "supūn o kudasai", "A spoon, please"],
+      ["別の色はありますか", "betsu no iro wa arimasu ka", "Do you have another color?"],
+      ["始発は何時ですか", "shihatsu wa nanji desu ka", "What time is the first train?"],
+      ["ここに置いてもいいですか", "koko ni oite mo ii desu ka", "May I put this here?"],
+      ["案内所はどこですか", "annaijo wa doko desu ka", "Where is the information desk?"],
+      ["袋をください", "fukuro o kudasai", "A bag, please"],
+      ["持ち帰り用の容器はありますか", "mochikaeri yō no yōki wa arimasu ka", "Do you have a takeaway container?"],
+      ["チェックインは何時ですか", "chekkuin wa nanji desu ka", "What time is check-in?"],
+      ["持ち帰ってもいいですか", "mochikaette mo ii desu ka", "May I take this to go?"],
+      ["タクシー乗り場はどこですか", "takushī noriba wa doko desu ka", "Where is the taxi stand?"],
+      ["毛布をください", "mōfu o kudasai", "A blanket, please"],
+      ["空席はありますか", "kūseki wa arimasu ka", "Do you have any available seats?"],
+      ["ラストオーダーは何時ですか", "rasuto ōdā wa nanji desu ka", "What time is last order?"],
+      ["靴を履いてもいいですか", "kutsu o haite mo ii desu ka", "May I put my shoes on?"],
+      ["券売機はどこですか", "kenbaiki wa doko desu ka", "Where is the ticket machine?"],
+      ["おしぼりをください", "oshibori o kudasai", "A wet hand towel, please"],
+      ["変換プラグはありますか", "henkan puragu wa arimasu ka", "Do you have a plug adapter?"],
+      ["到着は何時ですか", "tōchaku wa nanji desu ka", "What time is arrival?"],
+      ["ここで食べてもいいですか", "koko de tabete mo ii desu ka", "May I eat here?"],
+      ["コインロッカーはどこですか", "koin rokkā wa doko desu ka", "Where is the coin locker?"],
+      ["切符をください", "kippu o kudasai", "A ticket, please"],
+      ["大きいサイズはありますか", "ōkii saizu wa arimasu ka", "Do you have a larger size?"],
+      ["集合は何時ですか", "shūgō wa nanji desu ka", "What time is the meeting?"],
+      ["これを見てもいいですか", "kore o mite mo ii desu ka", "May I look at this?"],
+      ["コンビニはどこですか", "konbini wa doko desu ka", "Where is the convenience store?"],
+      ["氷をください", "kōri o kudasai", "Ice, please"],
+      ["傘はありますか", "kasa wa arimasu ka", "Do you have an umbrella?"],
+      ["搭乗開始は何時ですか", "tōjō kaishi wa nanji desu ka", "What time is the start of boarding?"],
+      ["ここで充電してもいいですか", "koko de jūden shite mo ii desu ka", "May I charge my device here?"]
+    ];
+    const japaneseWords = travelPhrases.map(([word, reading, meaning_en], index) =>
+      ({ rank: index + 1, word, reading, meaning_en }));
+    const kanjiReadings = new Map([...(japanesePack?.words ?? []), ...japaneseWords]
       .filter(entry => entry.reading && /\p{Script=Han}/u.test(entry.word))
       .map(entry => [japaneseKana(entry.word), entry.reading]));
     const longestKanjiWord = Math.max(0, ...Array.from(kanjiReadings.keys(), word => word.length));
     const japaneseDeckSize = 30;
-    const japaneseDayKey = "say-it-deck:ja";
+    const japaneseDayKey = "say-it-deck:ja:travel";
     const frenchLang = pack?.speech_lang ?? "fr-FR";
     const deckSize = 10;
     const totalDays = Math.floor((pack?.words.length ?? 0) / deckSize);
@@ -682,7 +775,7 @@
       const starter = WORDS[0];
       word = entry?.word ?? starter.word;
       document.getElementById("deck-position").textContent = entry
-        ? "Day " + japaneseDay.day + " · Word " + (japanesePosition + 1) + "/" + japaneseDay.ranks.length
+        ? "Japan travel · Day " + japaneseDay.day + " · Phrase " + (japanesePosition + 1) + "/" + japaneseDay.ranks.length
         : "";
       const heading = document.getElementById("word");
       heading.lang = "ja";
