@@ -557,7 +557,7 @@
         <button type="button" class="copy" data-move="down" aria-label="Walk down">↓</button>
         <button type="button" class="copy" data-move="turnRight" aria-label="Turn right">→</button>
       </div>
-      <p class="shop-translation" id="world-controls-hint">WASD move · Drag to look · I/K up/down · R center · Space talk</p>
+      <p class="shop-translation" id="world-controls-hint">W/S walk · A/D walk and turn · ←/→ turn · Drag to look · I/K tilt · R center · Space talk</p>
       <div class="world-controls" id="crossing-controls" hidden>
         <button type="button" class="copy" id="crossing-request">Press crossing button</button>
         <p id="crossing-status" role="status"></p>
@@ -1817,7 +1817,7 @@
     const walkingDirections = {
       ArrowLeft: "turnLeft", ArrowRight: "turnRight", ArrowUp: "up", ArrowDown: "down",
       i: "lookUp", k: "lookDown", r: "level",
-      a: "strafeLeft", d: "strafeRight", w: "up", s: "down", q: "turnLeft", e: "turnRight"
+      a: "walkLeft", d: "walkRight", w: "up", s: "down", q: "turnLeft", e: "turnRight"
     };
     let visitDistrict = "";
     let festivalPlaying = false;
@@ -2169,9 +2169,12 @@
       const directions = tap ? new Set([tap]) : new Set(Array.from(walkingKeys, key => walkingDirections[key]));
       if (!tap) for (const pointer of heldPointers.values()) directions.add(pointer.direction);
       const axis=(positive,negative)=>Number(directions.has(positive))-Number(directions.has(negative));
-      const turn=axis("turnRight","turnLeft");
-      const ahead=axis("up","down") || moveTouch?.ahead || 0;
-      const lateral=axis("strafeRight","strafeLeft") || moveTouch?.side || 0;
+      const curve=axis("walkRight","walkLeft");
+      const turn=axis("turnRight","turnLeft")+curve;
+      // A/D alone walk a curve. Explicit forward, reverse or joystick input sets the pace.
+      const ahead=directions.has("up") || directions.has("down")
+        ? axis("up","down") : moveTouch?.ahead ?? Math.abs(curve);
+      const lateral=moveTouch?.side ?? 0;
       const magnitude = Math.max(1,Math.hypot(ahead,lateral));
       const forward = ahead/magnitude;
       const sideways = lateral/magnitude*(indoorRoom ? 3.7 : 6.9);
@@ -2181,8 +2184,9 @@
       walkSpeed = !target && !bike ? 0 : walkSpeed+(target-walkSpeed)*ease;
       sideSpeed = !sideways || bike ? 0 : sideSpeed+(sideways-sideSpeed)*ease;
       const steering = Math.max(-1,Math.min(1,turn+(bike ? lateral : 0)))*1.9;
-      turnSpeed += (steering-turnSpeed)*(1-Math.exp(-seconds*(steering ? 16 : 42)));
-      if (Math.abs(turnSpeed)<.005) turnSpeed=0;
+      // Don't carry rotation into a released or opposite turn.
+      if (turnSpeed*steering<=0) turnSpeed=0;
+      turnSpeed += (steering-turnSpeed)*(1-Math.exp(-seconds*16));
       // Pointer events can arrive in bursts. Apply their accumulated angle over time.
       const yaw = Math.sign(pendingYaw)*Math.min(6*seconds,Math.abs(pendingYaw)*(1-Math.exp(-seconds*32)));
       pendingYaw -= yaw;
