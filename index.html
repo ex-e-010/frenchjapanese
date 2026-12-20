@@ -462,6 +462,14 @@
         max-width:calc(100% - 20px);
       }
     }
+    .in-world .shop-panel.skewer-dialogue {
+      bottom:max(8px,env(safe-area-inset-bottom)); max-height:39%;
+      width:min(calc(100% - 20px),650px); border-radius:16px;
+    }
+    .world-view:has(.skewer-dialogue) :is(#leave-world,#world-controls-hint,#crossing-controls,#neighbor-invite) { visibility:hidden; }
+    @media (max-height:540px) and (orientation:landscape) {
+      .in-world .shop-panel.skewer-dialogue { left:8px; transform:none; width:40%; max-height:76%; }
+    }
     .skewer-dialogue #shop-speech { font-weight: 700; line-height: 1.35; }
     .skewer-dialogue #shop-romaji { color: #694149; font-weight: 600; font-size: .9rem; }
     .skewer-dialogue #shop-translation { color: #37425e; font-size: .87rem; }
@@ -1617,14 +1625,38 @@
       ["灯路","#dfaf61",2.1,4.65,1.63], ["空色バス","#647fc6",2.45,7.0,2.49]
     ];
 
+    // Distance along the road starts at the northbound crossing. A pair of
+    // quarter turns joins the two carriageways south of Festival Square.
+    const bendY=42, straightRun=82-bendY;
+    const bendRadius=lane=>4+lane*4;
+    const returnCrossing=lane=>2*straightRun+Math.PI*bendRadius(lane)+2;
+
+    function roadPose(distance,radius) {
+      const bend=radius*Math.PI/2;
+      const along=distance-straightRun;
+      if(along<=0) return {x:149-radius,y:82-distance,dx:0,dy:-1};
+      if(along<bend) {
+        const angle=along/radius;
+        return {x:149-radius*Math.cos(angle),y:bendY-radius*Math.sin(angle),
+          dx:Math.sin(angle),dy:-Math.cos(angle)};
+      }
+      if(along<=bend+2) return {x:149+along-bend,y:bendY-radius,dx:1,dy:0};
+      if(along<2*bend+2) {
+        const angle=(along-bend-2)/radius;
+        return {x:151+radius*Math.sin(angle),y:bendY-radius*Math.cos(angle),
+          dx:Math.cos(angle),dy:Math.sin(angle)};
+      }
+      return {x:151+radius,y:bendY+along-2*bend-2,dx:0,dy:1};
+    }
+
     function resetCrossing(time) {
       scramble.phase="green";
       scramble.crossingSide=1;
       scramble.started=scramble.last=time;
       scramble.requested=false;
       scramble.cars=Array.from({length:8},(_,i)=>({
-        direction:i<4?1:-1, lane:i%2, style:i%carStyles.length,
-        distance:-16-(Math.floor(i%4/2)*26)-(i%2)*6, speed:0
+        lane:i%2, style:i%carStyles.length,
+        distance:(i<4?returnCrossing(i%2):0)-16-(Math.floor(i%4/2)*20)-(i%2)*3, speed:0
       }));
     }
 
@@ -1641,7 +1673,8 @@
       const delta=Math.min(.05,Math.max(0,(time-scramble.last)/1000));
       scramble.last=time;
       const age=time-scramble.started;
-      const roadOccupied=scramble.cars.some(car=>Math.abs(car.distance)<10.5+carStyles[car.style][3]/2);
+      const roadOccupied=scramble.cars.some(car=>Math.min(Math.abs(car.distance),
+        Math.abs(car.distance-returnCrossing(car.lane)))<11+carStyles[car.style][3]/2);
       const next=scramble.phase==="green" && scramble.requested && age>=4100?"amber"
         :scramble.phase==="amber" && age>=1800 && !roadOccupied?"walk"
         :scramble.phase==="walk" && age>=8500?"clear"
@@ -1654,27 +1687,26 @@
       }
       for(const car of scramble.cars) {
         const limit=carStyles[car.style][3]/2;
-        const stopLine=-10.5-limit;
-        const moving=scramble.phase==="green" || car.distance>stopLine+.01;
-        const leader=scramble.cars.find(other=>other!==car&&other.direction===car.direction&&other.lane===car.lane
-          &&other.distance>car.distance && other.distance-car.distance<limit+carStyles[other.style][3]/2+3);
+        const second=returnCrossing(car.lane);
+        const loop=second+224;
+        const stopLine=(car.distance>16 ? second : 0)-11.5-limit;
+        let clearance=Infinity;
+        if(scramble.phase!=="green" && car.distance<=stopLine) clearance=stopLine-car.distance;
+        for(const other of scramble.cars) {
+          if(other===car || other.lane!==car.lane) continue;
+          const gap=(other.distance-car.distance+loop)%loop;
+          clearance=Math.min(clearance,gap-limit-carStyles[other.style][3]/2-1.6);
+        }
+        clearance=Math.max(0,clearance);
         const cruise=10+car.lane*2+car.style*.35;
-        const desired=leader ? Math.min(cruise,leader.speed) : moving ? cruise : 0;
-        car.speed+=Math.max(-delta*12,Math.min(delta*4,desired-car.speed));
-        car.distance+=car.speed*delta;
-        if(leader) {
-          const gap=leader.distance-limit-carStyles[leader.style][3]/2-1;
-          if(car.distance>gap) {
-            car.distance=gap;
-            car.speed=Math.min(car.speed,leader.speed);
-          }
-        }
-        if(!moving && car.distance>=stopLine) {
-          car.distance=stopLine;
-          car.speed=0;
-        }
-        // Recycle only beyond both ends of the visible road.
-        if(car.distance>150) car.distance-=300;
+        const bendSpeed=4.2+car.lane*1.8;
+        const turnLimit=car.distance<second-straightRun ?
+          Math.sqrt(bendSpeed**2+12*Math.max(0,straightRun-car.distance)) : cruise;
+        const desired=Math.min(cruise,turnLimit,Math.sqrt(14*clearance));
+        car.speed+=Math.max(-delta*10,Math.min(delta*4,desired-car.speed));
+        car.distance+=Math.min(clearance,car.speed*delta);
+        if(car.distance>second+112) car.distance-=loop;
+        car.pose=roadPose(car.distance,bendRadius(car.lane));
       }
       crossingControls.hidden=!crossingNearby();
       crossingRequest.disabled=scramble.requested||scramble.phase==="walk"||scramble.phase==="clear";
@@ -1761,6 +1793,8 @@
     let lastMotionFrame;
     let walkSpeed = 0;
     let turnSpeed = 0;
+    let sideSpeed = 0;
+    let pendingYaw = 0;
     const heldPointers = new Map();
     const stick = document.getElementById("thumb-stick");
     const knob = stick.querySelector("span");
@@ -2116,7 +2150,7 @@
       stridePhase = footLift = footSway = 0;
       motionDirty = true;
       walkSpeed = 0;
-      turnSpeed = 0;
+      turnSpeed = sideSpeed = pendingYaw = 0;
       lastMotionFrame = undefined;
     }
 
@@ -2134,14 +2168,20 @@
       const forward = ahead/magnitude;
       const sideways = lateral/magnitude*(indoorRoom ? 3.7 : 6.9);
       const target = forward * (bike ? 22 : indoorRoom ? 3.7 : 6.9) * (forward < 0 ? .8 : 1);
-      // Plant the foot on release. Only the bicycle has momentum.
-      if (!bike && Math.sign(target) !== Math.sign(walkSpeed)) walkSpeed = target*.78;
-      walkSpeed += (target-walkSpeed) * (1-Math.exp(-seconds*(bike ? 16 : 44)));
-      turnSpeed = (Number(right)-Number(left)) * (arc ? 1.75 : 2.15) + (bike ? lateral*2.15 : 0);
-      if (!sideways && Math.abs(walkSpeed) < .015 && Math.abs(turnSpeed) < .003) return false;
-      player.angle += turnSpeed * seconds;
-      const distance = walkSpeed * seconds;
-      const strafe = bike ? 0 : sideways * seconds;
+      // Ease into a stride, but stop on release without sliding.
+      const ease = 1-Math.exp(-seconds*17);
+      walkSpeed = !target && !bike ? 0 : walkSpeed+(target-walkSpeed)*ease;
+      sideSpeed = !sideways || bike ? 0 : sideSpeed+(sideways-sideSpeed)*ease;
+      const steering = (Number(right)-Number(left))*(arc ? 1.6 : 1.9) + (bike ? lateral*1.9 : 0);
+      turnSpeed = steering ? turnSpeed+(steering-turnSpeed)*ease : 0;
+      // Pointer events can arrive in bursts. Apply their accumulated angle over time.
+      const yaw = Math.sign(pendingYaw)*Math.min(4.8*seconds,Math.abs(pendingYaw)*(1-Math.exp(-seconds*22)));
+      pendingYaw -= yaw;
+      if (Math.abs(pendingYaw)<.0002) pendingYaw=0;
+      if (!yaw && !sideSpeed && Math.abs(walkSpeed)<.015 && !turnSpeed) return false;
+      player.angle += turnSpeed*seconds + yaw;
+      const distance = walkSpeed*seconds;
+      const strafe = sideSpeed*seconds;
       const x = player.x + Math.sin(player.angle)*distance + Math.cos(player.angle)*strafe;
       const y = player.y - Math.cos(player.angle)*distance + Math.sin(player.angle)*strafe;
       if (indoorRoom) {
@@ -2175,9 +2215,10 @@
       const occupied=(atX,atY)=>blocked(atX,atY) || (japanese && (
         (waitingForGreen && crossingRoad(atX,atY)) || scramble.cars.some(car=>{
           const [,,width,length]=carStyles[car.style];
-          const carX=150+car.direction*(2.7+car.lane*4.4);
-          const carY=82+car.direction*car.distance;
-          return Math.abs(atX-carX)<width/2+.36 && Math.abs(atY-carY)<length/2+.36;
+          const {x,y,dx,dy}=car.pose;
+          const across=(atX-x)*dy-(atY-y)*dx;
+          const along=(atX-x)*dx+(atY-y)*dy;
+          return Math.abs(across)<width/2+.36 && Math.abs(along)<length/2+.36;
         })));
       const openX = occupied(x, player.y) ? player.x : x;
       setPlayer(openX, occupied(openX, y) ? player.y : y, false);
@@ -2253,7 +2294,10 @@
     }
 
     function surface(points, color, outline) {
-      const clipped = clipNearCamera(points.map(cameraPoint), .62);
+      const view = points.map(cameraPoint);
+      if (view.every(p=>p.depth<.62) || view.every(p=>p.x>p.depth+.05) ||
+          view.every(p=>p.x< -p.depth-.05)) return;
+      const clipped = clipNearCamera(view, .62);
       if (clipped.length < 3) return;
       street.beginPath();
       for (const point of clipped) {
@@ -2395,7 +2439,7 @@
       else if(festival) roomBillboard(...counter,at=>drawFood(kind,at.x,at.y,Math.min(26,at.scale*.35)));
       else foodDisplay(place,...counter);
       signText(sign,point([0,2,2.7]),"#fff1b7",.74,7);
-      if (Math.hypot(player.x-x,player.y-y) < 19)
+      if (panel.hidden && Math.hypot(player.x-x,player.y-y) < 19)
         streetChat({ja:sign+"はいかがですか？",en:food+"!"},x,y+1);
     }
 
@@ -2600,15 +2644,20 @@
       if(faces.expression) drawExpression(faces.expression,toCamera,toScreen);
     }
 
-    function personMesh(identity, look, cycle, strength, close, seated = false, dancing = false, talking = 0, action = "") {
-      const faces=[];
-      const id=identity ?? 0;
+    function personColors(id,look,dancing) {
       const colorSeeds=["#af5e85","#3e7295","#d88b57","#6a719e","#5a8c80","#a35c59","#9965ab","#9a8357",
         "#657aa1","#cb827d","#697785","#497c91","#a46884","#7a986b","#b17252","#5689a7"];
       const skin=["#f3c7a7","#e8b592","#d49979","#f6cab0","#c79172","#eab396","#f6d3b7"][id%7];
       const hair=["#362b3f","#4d3541","#282b41","#654844","#49364e","#846052","#333749"][Math.floor(id/3)%7];
       const torso=look==="chef"?"#fff0db":look==="office"?"#39415a":dancing?["#d75881","#507eb3","#b584cf","#5aad9d","#d28c53","#ad5471"][id%6]:colorSeeds[id%colorSeeds.length];
       const pants=["#385065","#595170","#455166","#896a64","#384757","#587581","#6d5964"][Math.floor(id/3)%7];
+      return {skin,hair,torso,pants};
+    }
+
+    function personMesh(identity, look, cycle, strength, close, seated = false, dancing = false, talking = 0, action = "") {
+      const faces=[];
+      const id=identity ?? 0;
+      const {skin,hair,torso,pants}=personColors(id,look,dancing);
       const shoulder=.094+(id%5)*.007;
       const faceWidth=.060+(id%6)*.0015;
       const faceDepth=.047+(Math.floor(id/6)%4)*.004;
@@ -2780,13 +2829,37 @@
       const stride = reducedWorldMotion.matches ? 0 : strength;
       const sway = Math.sin(cycle)*stride*.028;
       const bob = Math.abs(Math.cos(cycle))*stride*.018;
-      drawSolids(personMesh(identity,look,cycle,strength,center.depth<10,look==="seated",dancing,talking,action),([lateral,forward,z])=>
-        {
-          const body = rangeBlend(z,.1,.6);
-          const across = lateral+sway*body;
-          const lean = forward+.045*stride*body;
-          return cameraPoint([x+(across*cos+lean*sin)*height,y+(across*sin-lean*cos)*height,base+(z+bob*body)*height]);
-        },project,-1);
+      function local([lateral,forward,z]) {
+        const body = rangeBlend(z,.1,.6);
+        const across = lateral+sway*body;
+        const lean = forward+.045*stride*body;
+        return cameraPoint([x+(across*cos+lean*sin)*height,y+(across*sin-lean*cos)*height,base+(z+bob*body)*height]);
+      }
+      // At street distances a face spans only a few pixels. Project the same
+      // stride and joints without sorting hundreds of subpixel polygons.
+      if(center.depth>19 && !action) {
+        const {skin,hair,torso,pants}=personColors(identity,look,dancing);
+        const size=height*460/center.depth;
+        const point=(...xyz)=>{
+          const p=project(local(xyz));
+          return [p.x,p.y];
+        };
+        const seated=look==="seated";
+        const hip=seated?.29:.505, chest=seated?.55:.735;
+        for(const side of [-1,1]){
+          const swing=side*Math.sin(cycle)*stride;
+          inkLine([point(side*.05,0,hip),point(side*.065,seated?.2:-swing*.05,.26),
+            point(side*.055,seated?.2:-swing*.118,.04)],pants,size*.075);
+          inkLine([point(side*.095,0,chest),point(side*.13,swing*.06,chest-.12),
+            point(side*(dancing?.24:.14),swing*.11,chest-(dancing?.035:.23))],torso,size*.06);
+        }
+        inkLine([point(0,0,hip+.04),point(0,0,chest)],torso,size*.2);
+        const [hx,hy]=point(0,0,chest+.17);
+        roundShape(hx,hy,size*.067,size*.08,skin);
+        roundShape(hx,hy-size*.044,size*.07,size*.045,hair);
+      } else {
+        drawSolids(personMesh(identity,look,cycle,strength,center.depth<10,look==="seated",dancing,talking,action),local,project,-1);
+      }
       street.restore();
     }
 
@@ -2818,6 +2891,11 @@
         return;
       }
       if (id === "vendor") {
+        if (Math.hypot(x-player.x,y-player.y)>48) {
+          roomBlock(x,y,5,2,1.1,"#925d59");
+          surface([[x-3,y-1.5,3],[x+3,y-1.5,3],[x+3,y+1.5,3.5],[x-3,y+1.5,3.5]],"#ac5266");
+          return;
+        }
         paintVendor(place);
         return;
       }
@@ -2852,6 +2930,7 @@
         }
         surface([[sideFace,y-2,floor],[sideFace,y+2,floor],[sideFace,y+2,floor+1],[sideFace,y-2,floor+1]], lit);
       }
+      if (Math.hypot(x-player.x,y-player.y)>76) return;
       surface([[visibleSide,y-1.5,0],[visibleSide,y+1.5,0],[visibleSide,y+1.5,2.5],[visibleSide,y-1.5,2.5]], id === "station" ? "#b2f4eb" : "#ffda91", edge);
       if (japanese && ["food","omurice","tea","mochi","homemade"].includes(id)) {
         for (const side of [-1,1]) {
@@ -3734,6 +3813,7 @@
     }
 
     function streetChat(group, x, y) {
+      if (!panel.hidden) return;
       const point = cameraPoint([x,y,3.3]);
       if (point.depth < 5 || point.depth > 33) return;
       const at = project(point);
@@ -3851,63 +3931,8 @@
       return position();
     }
 
-    // Keep the cook and the worktop above the replies, even on a narrow screen.
-    function drawChefConversation(time) {
-      const board = streetCanvas.getBoundingClientRect();
-      const available = Math.min(panel.getBoundingClientRect().top-board.top,
-        board.height*.54-60)*520/board.height;
-      const size = Math.min(355, Math.max(120, available*1.42));
-      const top = (available-size*.61)/2;
-      const motion = !reducedWorldMotion.matches;
-      const voice = motion && time<chefTalkEnd ? Math.sin((time-chefTalkStart)/85)**2 : 0;
-      const counter = top+size*.61;
-      banner(0,0,900,520,"#392338");
-      for(let i=0;i<30;i++) banner(i*30,0,27,520,i%3?"#683942":"#733e43");
-      banner(0,0,900,48,"#301c32");
-      for(let i=0;i<10;i++) banner(i*90,0,87,54,i%2?"#9b3546":"#ad4046");
-      for(const x of [145,295,605,755]){
-        const glow=street.createRadialGradient(x,92,4,x,92,102);
-        glow.addColorStop(0,"#ffb84499");
-        glow.addColorStop(1,"#ff932000");
-        banner(x-102,-10,204,204,glow);
-        banner(x-3,0,6,66,"#352336");
-        roundShape(x,91,22,32,"#ff9661");
-        for(let i=-2;i<=2;i++) banner(x-18,91+i*9,36,2,"#e36950");
-        banner(x-11,58,22,6,"#40263a");
-        banner(x-11,119,22,6,"#40263a");
-      }
-      banner(0,counter,900,520,"#995344");
-      banner(0,counter,900,40,"#ecab6e");
-      banner(0,counter+40,900,5,"#643440");
-      const grillX = 450-size*.26;
-      banner(grillX,counter,size*.27,32,"#3b2c3c");
-      for(let i=0;i<13;i++) banner(grillX+i*size*.02,counter,3,32,i%3?"#796268":"#e56b46");
-      for(let i=0;i<4;i++){
-        const x=grillX+size*(.035+i*.063);
-        banner(x,counter,3,36,"#f6d198");
-        for(let j=0;j<3;j++) roundShape(x,counter+5+j*9,6,5,chefFoodColor);
-        if(motion) {
-          const age=(time/1450+i*.24)%1;
-          roundShape(x+Math.sin(age*7)*6,counter-age*45,2+age*5,4+age*6,"rgba(255,240,218,"+(.36*(1-age))+")");
-        }
-      }
-      const faces=personMesh(5017,"chef",0,0,true,false,false,voice,chefAction);
-      street.save();
-      street.beginPath();
-      street.rect(0,0,900,counter+1);
-      street.clip();
-      drawSolids(faces,([x,y,z])=>({x,depth:2-y,height:z}),
-        p=>({x:450+p.x*size,y:top+(1.05-p.height+(2-p.depth)*.14)*size}));
-      street.restore();
-      skewerChefPosition={x:(450+.125*size)/900,y:(top+.4*size)/520};
-    }
-
     function drawStreet(time) {
       if (!street || worldView.hidden) return;
-      if (!panel.hidden && panel.classList.contains("skewer-dialogue")) {
-        drawChefConversation(time);
-        return;
-      }
       const compass=["N","NE","E","SE","S","SW","W","NW"];
       const direction=compass[((Math.round(player.angle*4/Math.PI)%8)+8)%8];
       const location=document.getElementById("street-location");
@@ -3936,7 +3961,7 @@
         for(const [x,y,product] of sidewalkAds)
           scenery.push({x,y,paint:()=>paintAd(x,y,1.45,adNames[product],"#635392",2.16,product,false,true)});
         for(const car of scramble.cars) {
-          const x=150+car.direction*(2.7+car.lane*4.4),y=82+car.direction*car.distance;
+          const {x,y}=car.pose;
           scenery.push({x,y,paint:()=>{
             street.save();
             street.globalAlpha=1-rangeBlend(Math.hypot(x-player.x,y-player.y),55,112);
@@ -3981,7 +4006,7 @@
         fishBooths.forEach((booth,index)=>scenery.push({x:booth.x,y:booth.y,paint:()=>paintFishBooth(booth,index)}));
       }
       if(japanese && player.x>94 && player.x<209)
-        scenery.push({x:150,y:46,paint:()=>cityOverpass(time)});
+        scenery.push({x:150,y:46,margin:55,paint:()=>cityOverpass(time)});
       const plaza = japanese ? streetPlaces.find(place=>place.id==="plaza") : undefined;
       if (plaza && Math.hypot(player.x-plaza.x,player.y-plaza.y)<74) {
         const rhythm=reducedWorldMotion.matches?0:time/1000;
@@ -4017,7 +4042,12 @@
         }
       }
       scenery.map(item=>[Math.hypot(item.x-player.x,item.y-player.y),item])
-        .filter(([distance])=>distance<132)
+        .filter(([distance,item])=>{
+          if (distance>=132) return false;
+          const at=cameraPoint([item.x,item.y,0]);
+          const margin=item.margin ?? (item.halfWidth ? item.halfWidth+item.halfDepth+8 : 8);
+          return at.depth > -margin && Math.abs(at.x)<at.depth+margin*1.5;
+        })
         .sort((a,b)=>b[0]-a[0]).forEach(([,item])=>item.paint());
       if (japanese && player.x > 86 && player.x < 216) drawStreetWires();
       if (plaza && Math.hypot(player.x-plaza.x,player.y-plaza.y)<60) plazaLanterns(plaza.x,plaza.y);
@@ -4056,7 +4086,7 @@
 
     // Integrate up to each input change so even a tap between frames is registered.
     function updateWalking(time) {
-      const seconds = Math.min(.15, Math.max(0, (time - (lastMotionFrame ?? time))/1000));
+      const seconds = Math.min(.085, Math.max(0, (time - (lastMotionFrame ?? time))/1000));
       lastMotionFrame = Math.max(time,lastMotionFrame ?? time);
       if (!seconds || !canWalk()) return;
       const steps = Math.ceil(seconds*60);
@@ -4070,8 +4100,8 @@
         const travel = Math.hypot(player.x-x,player.y-y);
         const stepping = !bike && !reducedWorldMotion.matches && travel>.0001;
         if (stepping) stridePhase += travel*Math.PI/(indoorRoom ? 1.75 : 3.1);
-        const lift = stepping ? -.036*Math.cos(2*stridePhase) : 0;
-        const sway = stepping ? .025*Math.sin(stridePhase) : 0;
+        const lift = stepping ? -.019*Math.cos(2*stridePhase) : 0;
+        const sway = stepping ? .013*Math.sin(stridePhase) : 0;
         const settle = 1-Math.exp(-dt*24);
         footLift += (lift-footLift)*settle;
         footSway += (sway-footSway)*settle;
@@ -4101,13 +4131,35 @@
     }
 
     function streetQuad(x,y,width,length,color,angle=0,z=.091) {
+      const center=cameraPoint([x,y,z]);
+      const extent=width+length;
+      if (center.depth < -extent || Math.abs(center.x)>center.depth+extent) return;
       const sin=Math.sin(angle),cos=Math.cos(angle);
       surface([[-width/2,-length/2],[width/2,-length/2],[width/2,length/2],[-width/2,length/2]]
         .map(([a,b])=>[x+a*cos-b*sin,y+a*sin+b*cos,z]),color);
     }
 
     function crossingGround() {
-      streetQuad(150,48,22,404,"#4b5361");
+      streetQuad(150,121,22,158,"#4b5361");
+      streetQuad(150,21,22,42,"#d3b6a1");
+      for(let y=2;y<32;y+=3) streetQuad(150,y,22,.07,"#f2d9be");
+      streetQuad(150,56,5.8,28,"#748f79");
+      // Sample the same arcs as the wheels for the pavement, curb and lane lines.
+      for(let side of [-1,1]){
+        const vertex=(radius,t)=>[150+side*(1+radius*Math.cos(t)),bendY-radius*Math.sin(t),.11];
+        for(let i=0;i<16;i++){
+          const a=i*Math.PI/32,b=(i+1)*Math.PI/32;
+          const band=(r,R,color)=>surface([vertex(r,a),vertex(R,a),vertex(R,b),vertex(r,b)],color);
+          band(2,10,"#4b5361");
+          band(0,2,"#748f79");
+          band(9.8,10,"#fff2db");
+          if(i%4<2) band(5.92,6.08,"#fff2db");
+        }
+      }
+      streetQuad(150,36,2.05,8,"#4b5361");
+      streetQuad(150,41,2.05,2,"#748f79");
+      streetQuad(150,32.1,2.05,.2,"#fff2db");
+      streetQuad(150,36,2.05,.16,"#fff2db");
       streetQuad(150,82,98,16,"#555b66");
       for(const side of [-1,1]) {
         for(let y=3;y<96;y+=3) {
@@ -4118,7 +4170,7 @@
             streetQuad(x+.19,y+.13,.036,1.92,"#eae0e199",.42,.107);
           }
         }
-        for(let y=11;y<94;y+=7)if(y<72||y>92)streetQuad(150+side*3.9,y,.13,3,"#dad4bb",0,.112);
+        for(let y=45;y<94;y+=7)if(y<72||y>92)streetQuad(150+side*7,y,.13,3,"#dad4bb",0,.112);
         streetQuad(150,82+side*11.4,22,.32,"#fff2db",0,.117);
       }
       for(const [cx,cy,angle,length] of [[150,73,Math.PI/2,22],[150,91,Math.PI/2,22],
@@ -4154,7 +4206,7 @@
 
     function paintCityVehicle(car,x,y) {
       const [brand,color,width,length,height]=carStyles[car.style];
-      const faces=[], face=car.direction;
+      const faces=[], face=1;
       const bus=height>2;
       solidBox(faces,0,0,.23,width,length,bus?height-.25:.72,color);
       if(!bus) {
@@ -4179,8 +4231,9 @@
         solidBox(faces,side*width*.34,face*length*.506,.49,.29,.052,.14,"#fff1ae");
         solidBox(faces,side*width*.35,-face*length*.506,.51,.27,.053,.14,car.speed?"#da596d":"#ff6880");
       }
-      drawSolids(faces,([a,b,z])=>cameraPoint([x+a,y+b,z]));
-      signText(brand,[x,y+face*length*.516,bus?2.47:.78],"#fff1d4",.27,1.7);
+      const {dx,dy}=car.pose;
+      drawSolids(faces,([a,b,z])=>cameraPoint([x+a*dy+b*dx,y-a*dx+b*dy,z]));
+      signText(brand,[x+dx*length*.516,y+dy*length*.516,bus?2.47:.78],"#fff1d4",.27,1.7);
     }
 
     function paintSignals(x,y) {
@@ -4887,7 +4940,7 @@
         }
       });
       resetCrossing(performance.now());
-      setPlayer(japanese ? 131 : 50,japanese ? 94 : 84);
+      setPlayer(japanese ? 131 : 50,japanese ? 94 : 84,false);
       if(japanese)player.angle=.55;
       advanceCrossing(performance.now());
       drawStreet(performance.now());
@@ -5024,7 +5077,9 @@
       if (event.pointerId===moveTouch?.id) {
         dragStick(event);
       } else if (event.pointerId===lookTouch?.id) {
-        player.angle += (event.clientX-lookTouch.x)*Math.PI/Math.min(540,innerWidth*.68);
+        const delta = (event.clientX-lookTouch.x)*Math.PI/Math.min(650,innerWidth*.84);
+        if (delta*pendingYaw<0) pendingYaw=0;
+        pendingYaw = Math.max(-.85,Math.min(.85,pendingYaw+delta));
         lookTouch.x = event.clientX;
         motionDirty = true;
       }
@@ -5035,7 +5090,10 @@
         updateWalking(performance.now());
         centerStick();
       }
-      if (event.pointerId===lookTouch?.id) lookTouch = undefined;
+      if (event.pointerId===lookTouch?.id) {
+        if (event.type!=="pointerup") pendingYaw=0;
+        lookTouch = undefined;
+      }
     }
 
     for (const surface of [stick,streetCanvas]) {
