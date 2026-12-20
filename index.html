@@ -428,6 +428,40 @@
     }
 
     .world-view:has(.skewer-dialogue) :is(.world-place, #world-title, #street-location, #world-companion, #world-controls, #world-talk) { visibility: hidden; }
+    #thumb-stick, #look-hint { display:none; }
+    #street-view, #thumb-stick { touch-action:none; user-select:none; -webkit-touch-callout:none; }
+    @media (any-pointer: coarse) {
+      .world-view { --pad:clamp(98px, 24vmin, 142px); }
+      #world-controls, #world-controls-hint { display:none; }
+      #thumb-stick {
+        display:grid; place-items:center; position:absolute; z-index:3;
+        left:max(20px,env(safe-area-inset-left)); bottom:var(--world-bottom);
+        width:var(--pad); aspect-ratio:1; border-radius:50%;
+        background:radial-gradient(circle,#15264466 43%,#13274799 45%,#15264488);
+        border:2px solid #ffffffae; box-shadow:0 3px 12px #10192d55,inset 0 0 0 5px #ffffff16;
+      }
+      #thumb-stick::before, #thumb-stick::after {
+        content:""; position:absolute; inset:7%; background:#fffe;
+        clip-path:polygon(43% 6%,50% 0,57% 6%,50% 4%,43% 6%,43% 94%,50% 96%,57% 94%,50% 100%,43% 94%);
+      }
+      #thumb-stick::after { transform:rotate(90deg); }
+      #thumb-stick span {
+        width:43%; aspect-ratio:1; border-radius:50%; border:2px solid white;
+        background:linear-gradient(#ecffffee,#85d6f2de); box-shadow:0 3px 10px #0a1d44aa;
+        z-index:1; pointer-events:none;
+      }
+      #look-hint {
+        display:block; position:absolute; right:12px; bottom:calc(var(--world-bottom) + 108px);
+        padding:5px 9px; border-radius:14px; background:#142344cc; color:white;
+        pointer-events:none; font-size:.78rem; z-index:2;
+      }
+      #look-hint[hidden], .world-view:has(.shop-panel:not([hidden])) #look-hint,
+      .world-view:has(.skewer-dialogue) #thumb-stick { display:none; }
+      #crossing-controls, #room-controls, #neighbor-invite {
+        bottom:calc(var(--world-bottom) + var(--pad) + 10px);
+        max-width:calc(100% - 20px);
+      }
+    }
     .skewer-dialogue #shop-speech { font-weight: 700; line-height: 1.35; }
     .skewer-dialogue #shop-romaji { color: #694149; font-weight: 600; font-size: .9rem; }
     .skewer-dialogue #shop-translation { color: #37425e; font-size: .87rem; }
@@ -507,6 +541,8 @@
         <div class="door-shade" id="door-shade" aria-hidden="true"></div>
       </div>
       <button type="button" class="copy map-open" id="show-world-map">World map</button>
+      <div id="thumb-stick" aria-hidden="true"><span></span></div>
+      <span id="look-hint">Swipe here to turn ↔</span>
       <div class="world-controls" id="world-controls">
         <button type="button" class="copy" data-move="turnLeft" aria-label="Turn left">←</button>
         <button type="button" class="copy" data-move="up" aria-label="Walk up">↑</button>
@@ -1726,6 +1762,10 @@
     let walkSpeed = 0;
     let turnSpeed = 0;
     const heldPointers = new Map();
+    const stick = document.getElementById("thumb-stick");
+    const knob = stick.querySelector("span");
+    const lookHint = document.getElementById("look-hint");
+    let moveTouch, lookTouch;
     let stridePhase = 0;
     let footLift = 0;
     let footSway = 0;
@@ -2071,6 +2111,8 @@
     function stopWalking() {
       walkingKeys.clear();
       heldPointers.clear();
+      centerStick();
+      lookTouch = undefined;
       stridePhase = footLift = footSway = 0;
       motionDirty = true;
       walkSpeed = 0;
@@ -2084,18 +2126,24 @@
       const left = directions.has("turnLeft") || directions.has("arcLeft");
       const right = directions.has("turnRight") || directions.has("arcRight");
       const arc = directions.has("arcLeft") || directions.has("arcRight");
-      const forward = directions.has("up") || directions.has("down")
+      const keyboardForward = directions.has("up") || directions.has("down")
         ? Number(directions.has("up")) - Number(directions.has("down")) : arc ? .62 : 0;
+      const ahead = keyboardForward || moveTouch?.ahead || 0;
+      const lateral = moveTouch?.side || 0;
+      const magnitude = Math.max(1,Math.hypot(ahead,lateral));
+      const forward = ahead/magnitude;
+      const sideways = lateral/magnitude*(indoorRoom ? 3.7 : 6.9);
       const target = forward * (bike ? 22 : indoorRoom ? 3.7 : 6.9) * (forward < 0 ? .8 : 1);
       // Plant the foot on release. Only the bicycle has momentum.
       if (!bike && Math.sign(target) !== Math.sign(walkSpeed)) walkSpeed = target*.78;
       walkSpeed += (target-walkSpeed) * (1-Math.exp(-seconds*(bike ? 16 : 44)));
-      turnSpeed = (Number(right)-Number(left)) * (arc ? 1.75 : 2.15);
-      if (Math.abs(walkSpeed) < .015 && Math.abs(turnSpeed) < .003) return false;
+      turnSpeed = (Number(right)-Number(left)) * (arc ? 1.75 : 2.15) + (bike ? lateral*2.15 : 0);
+      if (!sideways && Math.abs(walkSpeed) < .015 && Math.abs(turnSpeed) < .003) return false;
       player.angle += turnSpeed * seconds;
       const distance = walkSpeed * seconds;
-      const x = player.x + Math.sin(player.angle) * distance;
-      const y = player.y - Math.cos(player.angle) * distance;
+      const strafe = bike ? 0 : sideways * seconds;
+      const x = player.x + Math.sin(player.angle)*distance + Math.cos(player.angle)*strafe;
+      const y = player.y - Math.cos(player.angle)*distance + Math.sin(player.angle)*strafe;
       if (indoorRoom) {
         walkInside(x,y);
         return true;
@@ -4928,6 +4976,76 @@
       dismissNeighbor();
       worldView.focus({ preventScroll: true });
     });
+    function centerStick() {
+      moveTouch = undefined;
+      knob.style.transform = "";
+      stick.style.transform = "";
+    }
+
+    function dragStick(event) {
+      const dx = event.clientX-moveTouch.x;
+      const dy = event.clientY-moveTouch.y;
+      const length = Math.hypot(dx,dy);
+      const radius = moveTouch.radius;
+      const scale = Math.min(1,radius/(length || 1));
+      knob.style.transform = `translate(${dx*scale}px,${dy*scale}px)`;
+      // Filter tiny thumb movements at rest and near the vertical axis.
+      const axis = value => Math.sign(value)*Math.max(0,Math.abs(value*scale/radius)-.12)/.88;
+      moveTouch.side = axis(dx);
+      moveTouch.ahead = -axis(dy);
+    }
+
+    function startThumb(event) {
+      if ((event.pointerType==="mouse" && (event.currentTarget!==stick || event.button!==0)) || !canWalk()) return;
+      const pad = stick.getBoundingClientRect();
+      const left = event.currentTarget===stick || event.clientX<innerWidth/2;
+      if (left ? moveTouch || !pad.width : lookTouch) return;
+      event.preventDefault();
+      updateWalking(performance.now());
+      if (!canWalk()) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (left) {
+        const cx = pad.left+pad.width/2, cy = pad.top+pad.height/2;
+        const floating = event.currentTarget!==stick;
+        const x = floating ? event.clientX : cx;
+        const y = floating ? event.clientY : cy;
+        moveTouch = {id:event.pointerId,x,y,radius:pad.width*.32};
+        stick.style.transform = `translate(${x-cx}px,${y-cy}px)`;
+        dragStick(event);
+      } else {
+        lookTouch = {id:event.pointerId,x:event.clientX};
+        lookHint.hidden = true;
+      }
+      worldView.focus({preventScroll:true});
+    }
+
+    function dragThumb(event) {
+      if (!canWalk()) return;
+      if (event.pointerId===moveTouch?.id) {
+        dragStick(event);
+      } else if (event.pointerId===lookTouch?.id) {
+        player.angle += (event.clientX-lookTouch.x)*Math.PI/Math.min(540,innerWidth*.68);
+        lookTouch.x = event.clientX;
+        motionDirty = true;
+      }
+    }
+
+    function releaseThumb(event) {
+      if (event.pointerId===moveTouch?.id) {
+        updateWalking(performance.now());
+        centerStick();
+      }
+      if (event.pointerId===lookTouch?.id) lookTouch = undefined;
+    }
+
+    for (const surface of [stick,streetCanvas]) {
+      surface.addEventListener("pointerdown",startThumb);
+      surface.addEventListener("pointermove",dragThumb);
+      for (const name of ["pointerup","pointercancel","lostpointercapture"]) {
+        surface.addEventListener(name,releaseThumb);
+      }
+    }
+
     const movePad = document.getElementById("world-controls");
     movePad.addEventListener("pointerdown", event => {
       const button=event.target.closest("[data-move]");
