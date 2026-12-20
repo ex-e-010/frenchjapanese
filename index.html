@@ -3203,7 +3203,7 @@
         }
       }
       if (city) {
-        const neon = trim;
+        const neon=neonPalette[id] ?? trim;
         surface([[x-4,face,2.8],[x+4,face,2.8],[x+4,face,4.5],[x-4,face,4.5]], neon, "#fff1dc");
         surface([[sideFace,y-3,3],[sideFace,y+3,3],[sideFace,y+3,4.7],[sideFace,y-3,4.7]], neon);
         if (height > 11 && ["photo","records","arcade","ramen"].includes(id)) {
@@ -3242,6 +3242,19 @@
       }
       if (japanese && range<29) shopStreetDecor(place,visibleSide);
       if(city) {
+        const glow=neonPalette[id] ?? trim;
+        const direction=x<150?1:-1;
+        const lip=visibleSide+direction*.18;
+        const reach=place.halfDepth;
+        cityGlow([lip,y,3.6],glow,reach*3.3,6,.68);
+        neonTube([lip,north,4.72],[lip,south,4.72],glow,.075);
+        neonTube([left,face,4.54],[right,face,4.54],glow,.09);
+        if(style==="fins" || style==="glass" || id==="photo"){
+          neonTube([lip,north,4.8],[lip,north,height],glow,.11);
+          neonTube([lip,south,4.8],[lip,south,height],glow,.11);
+        }
+        neonTube([left,face,height],[right,face,height],glow,.12);
+        neonTube([lip,north,height],[lip,south,height],glow,.1);
         const ads=[["月雲ソーダ","#4a659e"],["星窓アニメ","#995383"],["まる福ごはん","#b96749"],
           ["青波モーター","#497d88"],["夜風ストリート","#76538d"],["今夜の新作","#a34d68"]];
         const [label,paint]=ads[order%ads.length];
@@ -3470,14 +3483,128 @@
       return "#" + [1, 3, 5].map(index => channel(index).toString(16).padStart(2,"0")).join("");
     }
 
+    const neonPalette={
+      food:"#ff427e",style:"#e753ff",station:"#16e9ff",eggs:"#ff9a36",
+      omurice:"#ff574e",hotel:"#50baff",boutique:"#fe51bb",photo:"#bb66ff",
+      transport:"#20f5ca",festival:"#ff5d94",apartments:"#9281ff",ramen:"#ff694b",
+      records:"#17d6ff",arcade:"#ee40ff",flowers:"#65f5be"
+    };
+
+    // Small pre-rendered light textures avoid per-frame canvas blur filters.
+    const cityLights=new Map();
+    function lightTexture(color,reflection=false) {
+      const key=color+(reflection?"wet":"halo");
+      if(cityLights.has(key)) return cityLights.get(key);
+      const image=document.createElement("canvas");
+      image.width=128;
+      image.height=reflection?256:128;
+      const ctx=image.getContext("2d");
+      const glow=ctx.createRadialGradient(64,64,0,64,64,64);
+      for(const [radius,alpha] of [[0,"ee"],[.16,"93"],[.42,"46"],[.72,"15"],[1,"00"]])
+        glow.addColorStop(radius,color+alpha);
+      ctx.scale(1,reflection?2:1);
+      ctx.fillStyle=glow;
+      ctx.fillRect(0,0,128,128);
+      if(reflection){
+        const random=districtRandom(parseInt(color.slice(1),16));
+        for(let i=0;i<180;i++){
+          const row=random()*128;
+          const width=3+random()*28;
+          ctx.globalAlpha=random()*.7*Math.sin(row*Math.PI/128);
+          ctx.fillStyle=i%4?color:"#ffeaff";
+          ctx.fillRect(64-width/2+(random()-.5)*42,row,width,.25+random()*.8);
+        }
+      }
+      cityLights.set(key,image);
+      return image;
+    }
+
+    function cityGlow(position,color,width,height,power) {
+      const p=cameraPoint(position);
+      if(p.depth<1 || p.depth>64) return;
+      const at=project(p);
+      const w=Math.min(500,width*at.scale),h=Math.min(420,height*at.scale);
+      if(at.x<-w/2 || at.x>900+w/2 || at.y<-h/2 || at.y>520+h/2) return;
+      street.save();
+      street.globalAlpha*=power;
+      street.globalCompositeOperation="lighter";
+      street.drawImage(lightTexture(color),at.x-w/2,at.y-h/2,w,h);
+      street.restore();
+    }
+
+    function neonTube(start,end,color,width) {
+      const a=cameraPoint(start),b=cameraPoint(end);
+      if(a.depth<.7 || b.depth<.7) return;
+      const p=project(a),q=project(b);
+      if(Math.max(p.x,q.x)<0 || Math.min(p.x,q.x)>900 || Math.max(p.y,q.y)<0 || Math.min(p.y,q.y)>520)return;
+      const size=Math.max(.6,Math.min(5,width*(p.scale+q.scale)*.5));
+      const line=[[p.x,p.y],[q.x,q.y]];
+      inkLine(line,color+"28",size*7);
+      inkLine(line,color+"70",size*3);
+      inkLine(line,color,size*1.6);
+      inkLine(line,"#fffaff",size*.56);
+    }
+
+    function wetStreet(night) {
+      if(night<.01) return;
+      street.save();
+      street.globalCompositeOperation="lighter";
+      // Project each light and its mirrored position before drawing people and cars.
+      function reflect(x,y,z,color,size,power) {
+        const ground=cameraPoint([x,y,.12]),mirror=cameraPoint([x,y,-z]);
+        if(ground.depth<1.2 || ground.depth>56 || mirror.depth<.3) return;
+        const a=project(ground),b=project(mirror);
+        const w=Math.min(470,a.scale*size);
+        if(a.x<-w || a.x>900+w || a.y>520 || b.y<0) return;
+        const length=Math.min(680,Math.hypot(b.x-a.x,b.y-a.y));
+        street.save();
+        street.translate(a.x,a.y);
+        street.rotate(Math.atan2(a.x-b.x,b.y-a.y));
+        street.globalAlpha=power*night;
+        street.drawImage(lightTexture(color,true),-w/2,0,w,length);
+        street.restore();
+      }
+      for(const place of streetPlaces){
+        if(place.district!==1 || !neonPalette[place.id])continue;
+        const side=place.x<150?1:-1;
+        const x=place.x+side*(place.halfWidth+1.3);
+        reflect(x,place.y,8,neonPalette[place.id],7,.62);
+        reflect(x,place.y-2.5,12,side>0?"#20cffc":"#ff49c6",2.8,.48);
+      }
+      for(const [x,y,product] of sidewalkAds)
+        reflect(x,y,3.6,product%2?"#ed50bd":"#408aff",3,.54);
+      for(const x of [139,161])for(const y of [73,91])
+        reflect(x,y,3.1,scramble.phase==="green"?"#32ffcc":scramble.phase==="amber"?"#ffba22":"#ff305f",1.45,.46);
+      for(const car of scramble.cars) {
+        const {x,y,dx,dy}=car.pose;
+        const [,,width,length]=carStyles[car.style];
+        const front=(player.x-x)*dx+(player.y-y)*dy>0;
+        const along=length*(front?.5:-.5);
+        for(const across of [-width*.34,width*.34])
+          reflect(x+dx*along+dy*across,y+dy*along-dx*across,1.2,front?"#ffeacc":"#ff305c",1.4,.7);
+      }
+      street.restore();
+    }
+
     function backdrop(night, seaside) {
       street.save();
       street.translate(0,460*pitchSin/pitchCos);
       const sky = street.createLinearGradient(0, 0, 0, 290);
-      sky.addColorStop(0, blendColor(blendColor("#547dae","#151a43",night),"#448db9",seaside));
-      sky.addColorStop(1, blendColor(blendColor("#ffd4af","#89518a",night),"#b8e8dd",seaside));
+      sky.addColorStop(0, blendColor(blendColor("#547dae","#070922",night),"#448db9",seaside));
+      sky.addColorStop(1, blendColor(blendColor("#ffd4af","#d44d9d",night),"#b8e8dd",seaside));
+      if(night>0) {
+        sky.addColorStop(.42,blendColor("#acafba","#272069",night));
+        sky.addColorStop(.72,blendColor("#e4c2ae","#823b9e",night));
+      }
       street.fillStyle = sky;
       street.fillRect(0,-900,900,1420);
+      if(night>0) {
+        street.save();
+        street.globalAlpha=night*.65;
+        street.globalCompositeOperation="lighter";
+        street.drawImage(lightTexture("#94bcff"),610,-25,200,200);
+        street.restore();
+      }
       roundShape(674 + night * 36, 75, 32 - night * 9, 32 - night * 9, "#fff3c4");
       const shade = ["#778f8c","#599fb1"];
       roundShape(240, 252, 370, 57, blendColor(shade[0],shade[1],seaside));
@@ -3593,6 +3720,8 @@
         }
       }
       drawSolids(faces,cameraPoint);
+      neonTube([131,y+2.03,5.64],[169,y+2.03,5.64],"#41dfff",.1);
+      neonTube([131,y+2.03,6.38],[169,y+2.03,6.38],"#ff43b6",.075);
       signText("中央駅",[150,y+2.02,6.04],"#ffebbb",.50,4);
     }
 
@@ -3601,7 +3730,7 @@
       for (let region = 0; region < regions; region++) {
         const center = region * 100 + 50;
         const city = japanese && region === 1;
-        surface([[center-13,0,.02],[center+13,0,.02],[center+13,100,.02],[center-13,100,.02]], city ? "#474964" : "#a29786");
+        surface([[center-13,0,.02],[center+13,0,.02],[center+13,100,.02],[center-13,100,.02]], city ? "#16162c" : "#a29786");
         for (const offset of [-12, 11]) {
           surface([[center+offset,0,.03],[center+offset+1,0,.03],[center+offset+1,100,.03],[center+offset,100,.03]], city ? "#b7a1bd" : "#ddc6aa");
         }
@@ -3611,7 +3740,7 @@
       }
       if (japanese) {
         for (let x = 0; x < 300; x += 8) {
-          const color = blendColor("#ae9896","#dac39f",rangeBlend(x,175,251));
+          const color = blendColor(blendColor("#ae9896","#393455",rangeBlend(x,78,128)),"#dac39f",rangeBlend(x,175,251));
           surface([[x,81,.05],[x+8,81,.05],[x+8,91,.05],[x,91,.05]], color);
         }
         for (let stripe = 0; stripe < 8; stripe++) {
@@ -4204,6 +4333,7 @@
       const scenery = streetPlaces.map(place => ({ ...place, paint: () => paintBuilding(place) }));
       if(japanese && player.x>65 && player.x<235) {
         crossingGround();
+        wetStreet(night);
         for(const [x,y,product] of sidewalkAds)
           scenery.push({x,y,paint:()=>paintAd(x,y,1.45,adNames[product],"#635392",2.16,product,false,true)});
         for(const car of scramble.cars) {
@@ -4391,40 +4521,40 @@
     }
 
     function crossingGround() {
-      streetQuad(150,121,22,158,"#4b5361");
-      streetQuad(150,21,22,42,"#d3b6a1");
-      for(let y=2;y<32;y+=3) streetQuad(150,y,22,.07,"#f2d9be");
-      streetQuad(150,56,5.8,28,"#748f79");
+      streetQuad(150,121,22,158,"#161833");
+      streetQuad(150,21,22,42,"#443453");
+      for(let y=2;y<32;y+=3) streetQuad(150,y,22,.07,"#856683");
+      streetQuad(150,56,5.8,28,"#21435a");
       // Sample the same arcs as the wheels for the pavement, curb and lane lines.
       for(let side of [-1,1]){
         const vertex=(radius,t)=>[150+side*(1+radius*Math.cos(t)),bendY-radius*Math.sin(t),.11];
         for(let i=0;i<16;i++){
           const a=i*Math.PI/32,b=(i+1)*Math.PI/32;
           const band=(r,R,color)=>surface([vertex(r,a),vertex(R,a),vertex(R,b),vertex(r,b)],color);
-          band(2,10,"#4b5361");
-          band(0,2,"#748f79");
+          band(2,10,"#161833");
+          band(0,2,"#21435a");
           band(9.8,10,"#fff2db");
           if(i%4<2) band(5.92,6.08,"#fff2db");
         }
       }
-      streetQuad(150,36,2.05,8,"#4b5361");
-      streetQuad(150,41,2.05,2,"#748f79");
+      streetQuad(150,36,2.05,8,"#161833");
+      streetQuad(150,41,2.05,2,"#21435a");
       streetQuad(150,32.1,2.05,.2,"#fff2db");
       streetQuad(150,36,2.05,.16,"#fff2db");
-      streetQuad(150,82,98,16,"#555b66");
+      streetQuad(150,82,98,16,"#191a38");
       for(const side of [-1,1]) {
         // Continuous pavement strips retain the curb at a distance. Only
         // project paving seams where the player can distinguish them.
         for(let row=0;row<7;row++) {
           const x=150+side*(11.75+row*1.45);
-          const color=["#c9c4cc","#d9d3d4","#bfbac8"][row%3];
+          const color=["#37345b","#403956","#333454"][row%3];
           streetQuad(x,37.5,1.44,72,color,0,.105);
           streetQuad(x,93,1.44,3,color,0,.105);
           if(Math.abs(x-player.x)>16) continue;
           for(let y=3;y<=93;y+=3) {
             if((y>73&&y<91)||Math.abs(y-player.y)>16)continue;
-            streetQuad(x,y-1.48,1.44,.04,"#998fa2",0,.106);
-            streetQuad(x+.19,y+.13,.036,1.92,"#eae0e199",.42,.107);
+            streetQuad(x,y-1.48,1.44,.04,"#191932",0,.106);
+            streetQuad(x+.19,y+.13,.036,1.92,"#a594ce50",.42,.107);
           }
         }
         for(let y=45;y<94;y+=7)if(y<72||y>92)streetQuad(150+side*7,y,.13,3,"#dad4bb",0,.112);
@@ -4433,20 +4563,20 @@
       for(const [cx,cy,angle,length] of [[150,73,Math.PI/2,22],[150,91,Math.PI/2,22],
         [138,82,0,17],[162,82,0,17],[150,82,Math.PI/4,28],[150,82,-Math.PI/4,28]]) {
         for(let distance=-length/2;distance<=length/2;distance+=1.04)
-          streetQuad(cx-Math.sin(angle)*distance,cy+Math.cos(angle)*distance,2.65,.57,"#f7eddf",angle,.119);
+          streetQuad(cx-Math.sin(angle)*distance,cy+Math.cos(angle)*distance,2.65,.57,"#b8bbda",angle,.119);
       }
       for(const y of [21,30,38]) {
         streetQuad(132,y,9.6,5.9,"#aaa3ae",0,.11);
         for(let i=-3;i<=3;i++) streetQuad(132+i*1.22,y,.055,5.8,"#dad3d4",0,.113);
       }
       for(const y of [15,23,31,39,47,55,63,70]) {
-        streetQuad(132,y,11.3,7.93,"#c1b6c1",0,.113);
-        for(let tile=-3;tile<=3;tile++)streetQuad(132+tile*1.5,y,.065,7.9,"#e7d9d8",0,.115);
+        streetQuad(132,y,11.3,7.93,"#373554",0,.113);
+        for(let tile=-3;tile<=3;tile++)streetQuad(132+tile*1.5,y,.065,7.9,"#756da1",0,.115);
       }
       signText("歩行者専用",[132,42,2.35],"#fff1d0",.72,6);
-      for(const [x,color] of [[133,"#cbbbc9"],[167,"#b9b5cb"]]){
+      for(const [x,color] of [[133,"#37335c"],[167,"#303452"]]){
         streetQuad(x,48,10.8,64,color,0,.117);
-        for(let y=18;y<80;y+=4)streetQuad(x,y,10.6,.065,"#f1dbe3",0,.118);
+        for(let y=18;y<80;y+=4)streetQuad(x,y,10.6,.065,"#696492",0,.118);
         for(const y of [31,55,69])streetQuad(x+(x<150?-5:5),y,20,5.1,color,0,.116);
       }
       for(const [x,y,name,writing,color] of [
@@ -4454,8 +4584,8 @@
         [176,49,"Record Alley","音楽横丁","#8effea"],
         [176,25,"Flower Lane","花の小道","#ffc2ed"]
       ]){
-        streetQuad(x,y,25,5.6,"#c8becb",0,.121);
-        for(let tile=-10;tile<=10;tile+=2)streetQuad(x+tile,y,.055,5.5,"#f0dfe8",0,.123);
+        streetQuad(x,y,25,5.6,"#373858",0,.121);
+        for(let tile=-10;tile<=10;tile+=2)streetQuad(x+tile,y,.055,5.5,"#776698",0,.123);
         signText(writing,[x,y+.2,2.6],color,.57,5.4);
         signText(name,[x,y+.2,2.19],"#fff4ec",.42,5.2);
       }
@@ -4510,6 +4640,7 @@
         roomBillboard(x+(index-1)*.39,y,3.10,at=>{
           const active=scramble.phase===state||(state==="red"&&["walk","clear"].includes(scramble.phase));
           const color=active?["#77ffc3","#ffd274","#ff5973"][index]:"#5d5d73";
+          if(active) cityGlow([x+(index-1)*.39,y,3.10],color,1.35,1.35,.76);
           roundShape(at.x,at.y,at.scale*.11,at.scale*.11,color);
         });
       }
@@ -4546,6 +4677,7 @@
       solidBox(faces,x,y,z-height/2,.38,1.04,height,"#32284f");
       for(const edge of [-.49,.49])solidBox(faces,x,y+edge,z-height/2,.43,.065,height,glow);
       drawSolids(faces,cameraPoint);
+      cityGlow([x,y,z],glow,3.2,height*2,.7);
       const faceX=x+(player.x<x?-.22:.22);
       street.save();
       letters.forEach((letter,index)=>{
