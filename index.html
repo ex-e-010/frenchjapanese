@@ -2906,6 +2906,212 @@
       }),point=>({x:x+point.x*height,y:feet-point.height*height}));
     }
 
+    // Fixed seeds keep individual rooms and the skyline stable across visits.
+    function districtRandom(seed) {
+      let value=seed>>>0;
+      return ()=>{
+        value=(Math.imul(value,1664525)+1013904223)>>>0;
+        return value/4294967296;
+      };
+    }
+
+    const towerStyles={
+      food:["#994e44","#f6bf76","lattice"],
+      style:["#705676","#ffb4d9","terrace"],
+      station:["#276374","#98ede7","glass"],
+      eggs:["#bd8560","#ffe6ab","masonry"],
+      omurice:["#814536","#efa15f","terrace"],
+      hotel:["#294257","#ffe0a1","fins"],
+      boutique:["#897882","#fac8ba","fins"],
+      photo:["#733771","#ff78c9","glass"],
+      transport:["#426573","#96cef8","ribbon"],
+      festival:["#a54f40","#ffd08d","lattice"],
+      apartments:["#706758","#f2cd97","terrace"],
+      ramen:["#843f39","#ffae64","masonry"],
+      records:["#354158","#89d3ed","ribbon"],
+      arcade:["#382761","#f592ff","fins"],
+      flowers:["#517568","#ffd6d4","terrace"]
+    };
+
+    // Two independently built walls per building. Store the geometry once;
+    // only the visible faces need projection when the player turns.
+    function facadeDetail(place,side,wall,base,trim,style,city) {
+      const {x,y,height,order,district}=place;
+      const half=side?place.halfDepth:place.halfWidth;
+      const center=side?y:x;
+      const key=(side?"side":"front")+wall;
+      const walls=place.walls??=new Map();
+      if(!walls.has(key)){
+        const random=districtRandom(80081+order*78643+district*3571+(side?127:0)+(wall> (side?x:y)?1:0));
+        const outward=Math.sign(wall-(side?x:y));
+        const panels=[];
+        const shade=blendColor(base,"#12162f",.54);
+        const sill=blendColor(base,"#ffd7bd",.32);
+        const point=(u,z,d)=>side?[wall+outward*d,center+u,z]:[center+u,wall+outward*d,z];
+        function rect(l,r,b,t,color,d=0,detail=false) {
+          panels.push({points:[point(l,b,d),point(r,b,d),point(r,t,d),point(l,t,d)],color,detail,b});
+        }
+        const glass=style==="glass", terrace=style==="terrace", ribbon=style==="ribbon";
+        const bays=Math.max(2,Math.round(half*2/(glass?1.38:ribbon?3.4:style==="fins"?1.85:2.55)));
+        const span=(2*half-.6)/bays;
+        const floors=Math.max(1,Math.round((height-3.4)/(glass?3.55:terrace?3.1:2.88)));
+        const step=(height-3.4)/floors;
+        const occupancy=.32+random()*.46;
+        const warm=["#f9cc8c","#ffe0a8","#ffedc6","#d09671","#ecc9b1"];
+        const cool=["#92ced9","#c0e3e9","#83a8cd","#b1bddd","#d4e8e2"];
+        for(let f=0;f<floors;f++){
+          const bottom=3.4+f*step;
+          const lights=random()<(glass?.28:.76)?warm:cool;
+          const darkFloor=random()<.12;
+          if(ribbon || terrace || glass) rect(-half,half,bottom,bottom+step*.13,shade);
+          for(let j=0;j<bays;j++){
+            const left=-half+.3+j*span;
+            const pad=span*(ribbon||glass?.035:style==="fins"?.24:.14);
+            const l=left+pad,r=left+span-pad;
+            const b=bottom+step*(terrace?.11:.22);
+            const t=bottom+step*(glass||terrace?.94:.83);
+            const lit=!darkFloor && random()<occupancy;
+            const light=lit?lights[Math.floor(random()*lights.length)]:blendColor(shade,"#709ac1",random()*.34);
+            rect(l-.055,r+.055,b-.06,t+.065,shade,0,true);
+            rect(l,r,b,t,light);
+            if(lit && random()<.46) rect(l,r,t-(t-b)*(.14+random()*.48),t,blendColor(light,shade,.36),0,true);
+            if(!glass) rect((l+r)/2-.034,(l+r)/2+.034,b,t,shade,0,true);
+            if(style==="lattice" || ribbon) rect(l,r,b+(t-b)*.64,b+(t-b)*.69,shade,0,true);
+            if(style==="masonry") rect(l-.13,r+.13,b-.13,b,sill,.045);
+            if(terrace && random()<.36) {
+              rect(l,l+.51,b,b+.35,"#98564e",.12,true);
+              rect(l-.1,l+.64,b+.33,b+.54+random()*.4,"#49856c",.13,true);
+            }
+          }
+          if(terrace){
+            rect(-half+.14,half-.14,bottom,bottom+.22,sill,.36);
+            rect(-half+.14,half-.14,bottom+.22,bottom+.84,shade+"a6",.36);
+            rect(-half+.14,half-.14,bottom+.84,bottom+.91,trim,.36);
+          }
+        }
+        if(style==="fins" || style==="lattice") for(let i=0;i<=bays;i++){
+          const u=-half+.3+i*span;
+          rect(u-.09,u+.09,3.38,height,sill,.09);
+        }
+        rect(-half,half,height-.26,height,trim,.04);
+        rect(-half,half,3.12,3.38,shade,.15);
+        if(city) {
+          const crown=glass?4.2:style==="fins"?6.8:1.6;
+          rect(-half*.72,half*.72,height,height+crown,shade,-.65);
+          rect(-half*.72,half*.72,height+crown-.2,height+crown,trim,-.65);
+          for(let i=0;i<3;i++) rect(-half*.54,half*.54,height+.28+i*.28,height+.39+i*.28,base,-.66);
+          if(glass || style==="fins"){
+            rect(-.08,.08,height+crown,height+crown+4.6,"#868299",-1);
+            rect(-.14,.14,height+crown+4.6,height+crown+4.93,"#ff5264",-1);
+          }
+        }
+        walls.set(key,panels);
+      }
+      const distance=Math.hypot(x-player.x,y-player.y);
+      const detail=distance<24;
+      const highest=1.85+(distance+half+5)*Math.tan(Math.min(1.56,pitch+.49));
+      for(const panel of walls.get(key)){
+        if ((panel.detail && !detail) || panel.b>Math.max(2,highest)) continue;
+        surface(panel.points,panel.color);
+      }
+    }
+
+    let skyline;
+    function drawSkyline() {
+      if(!skyline){
+        skyline=document.createElement("canvas");
+        skyline.width=5760;
+        skyline.height=580;
+        const ctx=skyline.getContext("2d");
+        ctx.scale(2,2);
+        const random=districtRandom(17763);
+        const pick=list=>list[Math.floor(random()*list.length)];
+        function block(x,y,w,h,color) {
+          ctx.fillStyle=color;
+          ctx.fillRect(x,y,w,h);
+        }
+        for(let layer=0;layer<3;layer++){
+          for(let x=0;x<2880;){
+            const width=15+Math.floor(random()*45)+6*layer;
+            const height=28+random()**1.6*(210-layer*49);
+            const y=290-height;
+            const base=pick([["#535178","#484b71","#594f75"],["#38395c","#3c486d","#474362"],
+              ["#232b4b","#323553","#34304a","#243d54"]][layer]);
+            const accent=pick(["#fdbb74","#fa8eb7","#90dce6","#c1b5ff"]);
+            block(x,y,width,height,base);
+            if(random()<.64) block(x+width*.16,y-9,width*.52,10,base);
+            if(random()<.27){
+              block(x+width*.4,y-27,1,27,base);
+              block(x+width*.4-1,y-28,3,2,"#ff7f88");
+            }
+            block(x,y,width*.2,height,"#15163149");
+            const spacing=4+Math.floor(random()*6);
+            const light=pick(["#ffe2ac","#a4d9f4","#fcbca4","#c4c7ee"]);
+            const occupancy=.22+random()*.53;
+            for(let row=y+5;row<287;row+=spacing+1) {
+              if(random()<.12)continue;
+              for(let col=x+3;col<x+width-spacing;col+=spacing){
+                if(random()<occupancy) block(col,row,spacing*.57,2,light+pick(["72","ae","cf","45"]));
+              }
+            }
+            if(random()<.36) block(x,y,width,1.5,accent);
+            if(random()<.18) block(x+width-3,y,1,height*.76,accent);
+            x+=width+Math.floor(random()*6);
+          }
+        }
+      }
+      // Wrap at one full revolution so distant buildings follow the heading.
+      const offset=((player.angle/(2*Math.PI)%1)+1)%1*2880;
+      street.drawImage(skyline,-offset,-53,2880,290);
+      if(offset>1980) street.drawImage(skyline,2880-offset,-53,2880,290);
+    }
+
+    function entranceDetail(place,wall,trim,style,city) {
+      const {id,y,halfDepth}=place;
+      const direction=Math.sign(wall-place.x);
+      const point=(u,z,d=0)=>[wall+direction*d,y+u,z];
+      const panel=(a,b,low,high,color,d=0)=>surface([
+        point(a,low,d),point(b,low,d),point(b,high,d),point(a,high,d)],color);
+      const frame=id==="hotel"?"#433144":style==="lattice"?"#573632":"#232538";
+      const glow=id==="station"?"#b2f4eb":style==="glass"?"#96c6dd":"#ffd59b";
+      const wide=id==="station" || id==="hotel";
+      const width=wide?2.15:1.5;
+      panel(-width-.12,width+.12,0,2.75,frame);
+      for(const side of [-1,1]){
+        const edge=side*width;
+        panel(side*.04,edge,.14,2.58,glow);
+        panel(side*.04,edge,.14,.48,blendColor(frame,trim,.35));
+        panel(side*.04,edge,1.14,1.21,frame);
+        panel(side*.14,side*.21,.84,1.48,frame);
+        if(style==="lattice"){
+          for(let i=1;i<6;i++) panel(edge*i/6,edge*i/6+.046,.48,2.58,frame);
+        }else{
+          surface([point(edge*.28,1.38),point(edge*.45,1.38),point(edge*.92,2.5),point(edge*.75,2.5)],"#ffffff45");
+        }
+        if(halfDepth>width+1.32) {
+          const outer=side*(halfDepth-.32);
+          panel(edge+side*.32,outer,.48,2.5,frame);
+          panel(edge+side*.4,outer-side*.08,.61,2.39,city?"#5d869c":"#f0c7a3");
+          panel(edge+side*.32,outer,1.8,1.88,frame);
+          if(!city){
+            for(let j=0;j<5;j++) panel(edge+side*.32,outer,2.3-j*.16,2.36-j*.16,"#92694d");
+          }
+        }
+      }
+      const awning=wide?width+.9:width+.28;
+      const depth=wide?1.42:.74;
+      const drop=wide?.04:.36;
+      surface([point(-awning,3.08),point(awning,3.08),point(awning,3.08-drop,depth),point(-awning,3.08-drop,depth)],frame);
+      panel(-awning,awning,2.84-drop,3.08-drop,trim,depth);
+      if(id==="hotel") {
+        for(let i=-6;i<=6;i++) panel(i*.43-.045,i*.43+.045,2.9,3.0,"#ffffdc",depth+.02);
+      }
+      if(id==="station") {
+        panel(-awning,awning,2.56,2.84,"#187968",depth);
+        signText("改札口",point(0,2.70,depth+.02),"#ffffff",.23,2.4);
+      }
+    }
+
     function paintBuilding(place) {
       const { x, y, height, district, sign, id, order } = place;
       const left = x - place.halfWidth;
@@ -2913,10 +3119,11 @@
       const north = y - place.halfDepth;
       const south = y + place.halfDepth;
       const city = japanese && district === 1;
-      const facadeColors = { hotel:"#3b5e7b", boutique:"#654b70", photo:"#874c79", station:"#38576b", market:"#799f9c",
-        home:"#bc956d", tea:"#9f806a", omurice:"#8b546d", style:"#655c86", transport:"#406b7a" };
-      const front = japanese ? (facadeColors[id] ?? (city ? ["#494679","#344c72","#675076"][order % 3] : ["#c89b7d","#d2b999","#8d9e9e"][order % 3])) : "#d9b694";
-      const side = city ? "#30375b" : "#9d7e78";
+      const [front,trim,style]=city ? towerStyles[id] ?? ["#48597a","#9ddae4","ribbon"]
+        : [japanese ? ["#ab654f","#d3ad86","#74948d","#b87d64","#998ba0","#cfa881","#77939e"][(order+district*2)%7]
+          : ["#dcb89a","#bdac99","#d7b5b0","#cfbe9a","#b0b7bb"][order%5],
+          "#f2d7a2",japanese && district===0 ? "lattice":"masonry"];
+      const side=blendColor(front,city?"#151731":"#48384a",.28);
       const edge = "#272b48";
       const theater = id === "festival";
       if(id==="scramble")return;
@@ -2957,20 +3164,15 @@
       surface([[left,face,0],[right,face,0],[right,face,height],[left,face,height]], front, edge);
       const visibleSide = x < (district * 100 + 50) ? right : left;
       const sideFace = player.x > x ? right : left;
-      for (let floor = 3; floor < height - 1; floor += 3) {
-        const lit = city ? ["#8aebff", "#ff87c0", "#ffe084"][(order + floor / 3) % 3] : "#ffe4a5";
-        for (let bay = -4; bay <= 4; bay += 4) {
-          surface([[x+bay-1,face,floor],[x+bay+1,face,floor],[x+bay+1,face,floor+1.1],[x+bay-1,face,floor+1.1]], lit);
-        }
-        surface([[sideFace,y-2,floor],[sideFace,y+2,floor],[sideFace,y+2,floor+1],[sideFace,y-2,floor+1]], lit);
-      }
+      if(player.y<north || player.y>south) facadeDetail(place,false,face,front,trim,style,city);
+      if(player.x<left || player.x>right) facadeDetail(place,true,sideFace,side,trim,style,city);
       const range=Math.hypot(x-player.x,y-player.y);
       if (range>54) {
         surface([[visibleSide,y-3,3],[visibleSide,y+3,3],[visibleSide,y+3,5],[visibleSide,y-3,5]],city?"#ed82ab":"#edba7f");
         return;
       }
-      surface([[visibleSide,y-1.5,0],[visibleSide,y+1.5,0],[visibleSide,y+1.5,2.5],[visibleSide,y-1.5,2.5]], id === "station" ? "#b2f4eb" : "#ffda91", edge);
-      if (japanese && ["food","omurice","tea","mochi","homemade"].includes(id)) {
+      if(sideFace===visibleSide) entranceDetail(place,visibleSide,trim,style,city);
+      if (japanese && sideFace===visibleSide && ["food","omurice","tea","mochi","homemade"].includes(id)) {
         for (const side of [-1,1]) {
           surface([[visibleSide,y+side*.11,2.6],[visibleSide,y+side*1.53,2.6],[visibleSide,y+side*1.53,1.9],[visibleSide,y+side*.11,1.9]],
             id === "mochi" ? "#8c576e" : "#52637b", "#fff0d67a");
@@ -3001,10 +3203,10 @@
         }
       }
       if (city) {
-        const neon = ["#ff599d", "#55dfff", "#ffd572", "#ba96ff"][order % 4];
+        const neon = trim;
         surface([[x-4,face,2.8],[x+4,face,2.8],[x+4,face,4.5],[x-4,face,4.5]], neon, "#fff1dc");
         surface([[sideFace,y-3,3],[sideFace,y+3,3],[sideFace,y+3,4.7],[sideFace,y-3,4.7]], neon);
-        if (height > 11 && id !== "hotel") {
+        if (height > 11 && ["photo","records","arcade","ramen"].includes(id)) {
           surface([[x+3.5,face,5.4],[x+5.7,face,5.4],[x+5.7,face,height-1],[x+3.5,face,height-1]], neon, "#ede0fd");
           const letters = Array.from(sign);
           for (let i = 0; i < letters.length; i++) {
@@ -3048,23 +3250,23 @@
           style:["美容室 桃霞",0],boutique:["夜風 新作",3],photo:["星窓 プリクラ",1]};
         const [promotion,product]=promotions[id]??[adNames[order%6],order%6];
         const inward=x<150?1:-1;
-        const billboardWidth=place.halfWidth*2.04;
-        paintAd(x,y+1.23,height+billboardWidth*.31,promotion,paint,billboardWidth,product);
+        const billboardWidth=place.halfWidth*1.8;
+        if(["eggs","photo","records","arcade"].includes(id)) paintAd(x,y+1.23,height+billboardWidth*.31,promotion,paint,billboardWidth,product);
         const facadeWidth=place.halfWidth*1.86;
-        const facadeHeight=height*.51;
-        paintAd(x,face+(face>y?.29:-.29),height*.67,promotion,paint,
+        const facadeHeight=Math.min(13,height*.36);
+        if(["food","arcade","photo","boutique","eggs","records"].includes(id)) paintAd(x,face+(face>y?.29:-.29),height*.67,promotion,paint,
           facadeWidth,id==="food"?-1:product,false,false,facadeHeight);
         if(id==="food"||id==="omurice"||id==="ramen"){
           signText(id==="food"?"握りずし":id==="ramen"?"熱々らーめん":"ふわとろオムライス",
             [x,face+(face>y?.46:-.46),height*.56],"#fff1d8",.92,facadeWidth*.85);
         }
-        paintAd(visibleSide+inward*.34,y,height*.69,adNames[(order+3)%6],
+        if(["arcade","photo","style","eggs","records","transport"].includes(id)) paintAd(visibleSide+inward*.34,y,height*.69,adNames[(order+3)%6],
           order%2?"#714697":"#285b89",place.halfDepth*1.81,(order+3)%6,true,false,height*.47);
-        paintAd(visibleSide+inward*1.05,y,5.5,sign,paint,4.4,(order+2)%6,true);
+        if(!["station","hotel","apartments"].includes(id)) paintAd(visibleSide+inward*1.05,y,5.5,sign,paint,4.4,(order+2)%6,true);
         paintHangingNeon(visibleSide,inward,y-2.5,6.4,sign,order%2?"#ff79cf":"#69f5ff");
-        paintHangingNeon(visibleSide,inward,y+2.4,Math.min(height-1,9.4),label,order%2?"#99f9ca":"#ffb676");
-        paintHangingNeon(visibleSide,inward,y-place.halfDepth+.35,height*.83,"新発売","#ff91da");
-        paintHangingNeon(visibleSide,inward,y+place.halfDepth-.35,height*.84,"夜市","#7cffff");
+        if(["arcade","food","transport","photo"].includes(id)) paintHangingNeon(visibleSide,inward,y+2.4,Math.min(height-1,9.4),label,order%2?"#99f9ca":"#ffb676");
+        if(["arcade","boutique"].includes(id)) paintHangingNeon(visibleSide,inward,y-place.halfDepth+.35,height*.83,"新発売","#ff91da");
+        if(["style","records"].includes(id)) paintHangingNeon(visibleSide,inward,y+place.halfDepth-.35,height*.84,"夜市","#7cffff");
         for(const level of [2.65,3.02,height-.16]) {
           const edge=visibleSide+inward*.045;
           surface([[edge,y-place.halfDepth,level],[edge,y+place.halfDepth,level],
@@ -3282,29 +3484,18 @@
       roundShape(650, 270, 385, 82, blendColor("#9bb095","#88c7c5",seaside));
       street.globalAlpha = 1 - night;
       for (let i = 0; i < 8; i++) roundShape((i * 137 + 36) % 900, 138 - (i * 29) % 82, 30 + (i % 3) * 14, 9 + i % 3 * 3, "#ffe9d3a0");
+      if (night < 1) {
+        street.save();
+        street.translate(0,129);
+        street.scale(1,.46);
+        street.globalAlpha=(1-night)*.24;
+        drawSkyline();
+        street.restore();
+      }
       if (night > 0) {
         street.globalAlpha = night;
         for (let i = 0; i < 42; i++) roundShape((i * 183 + 33) % 900, 12 + (i * 67) % 123, 1, 1, "#f5d3ec99");
-        for (let i = 0; i < 22; i++) {
-          const x = i * 46;
-          const height = 49 + (i * 71) % 180;
-          banner(x, 237 - height, 39, height, i % 2 ? "#2c315a" : "#3b365c");
-          for (let row = 0; row < height - 14; row += 12) {
-            for(let column=0;column<3;column++) if((i+row+column)%5!==0)
-              banner(x+5+column*10,243-height+row,5+column%2,3,["#75bdd8","#d18aaa","#f5c282"][(i+column)%3]);
-          }
-          const neon=["#6bf0ff","#f78dcf","#ffd58e","#ab9cff"][i%4];
-          if(i%3!==0){
-            const top=242-height+(i%4)*12;
-            banner(x+3,top,32,13,neon);
-            banner(x+5,top+2,28,9,["#384b79","#62426e","#6b4a60"][i%3]);
-            street.fillStyle="#fff4e0";
-            street.font="bold 8px sans-serif";
-            street.textAlign="center";
-            street.fillText(["星町","新作","すし","映画","夜市","音楽"][i%6],x+19,top+9);
-            banner(x+35,top+17,2,Math.min(55,height*.42),neon);
-          }
-        }
+        drawSkyline();
       }
       street.globalAlpha = 1;
       banner(0,237,900,1200,blendColor(blendColor("#8ba185","#37405e",night),"#ddc49c",seaside));
@@ -4973,7 +5164,7 @@
           const sideX=city?(order%2?81:19):(order%2?72:28);
           const x = outdoorStall?.[0] ?? extraShop?.[0] ?? district * 100 + (id === "scramble" || id === "plaza" ? 50 : id === "vendor" ? 58 : sideX);
           const y = outdoorStall?.[1] ?? extraShop?.[1] ?? (id === "scramble" ? 82 : id === "plaza" ? 16 : id === "vendor" ? 67 : 74 - Math.floor(order / 2) * 12 - (order % 2 ? 3 : 0));
-          const cityHeight = { hotel: 76, station: 45, food: 38, photo: 52, eggs: 34, boutique: 62, omurice: 42, style: 56, arcade:65, records:42, flowers:31, ramen:40 };
+          const cityHeight = { hotel: 67, station: 25, food: 12, photo: 32, eggs: 19, boutique: 47, omurice: 16, style: 29, arcade:39, records:23, flowers:10, ramen:13, apartments:34, transport:20, festival:12 };
           const height = city ? cityHeight[id] ?? 29 + order % 5 * 7
             : id === "apartments" || (!japanese && id === "home") ? 10 : 5.5 + order % 3;
           const halfWidth = { hotel: 8, station: 8, boutique: 5.3, photo: 4.6, market: 7.7, transport: 7.4, vendor: 3.5 }[id] ?? 6.3;
