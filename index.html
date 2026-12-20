@@ -557,7 +557,7 @@
         <button type="button" class="copy" data-move="down" aria-label="Walk down">↓</button>
         <button type="button" class="copy" data-move="turnRight" aria-label="Turn right">→</button>
       </div>
-      <p class="shop-translation" id="world-controls-hint">W/S or ↑/↓ to walk · ←/→ to turn · Space to talk to someone nearby</p>
+      <p class="shop-translation" id="world-controls-hint">WASD to move · Drag or ←/→ to turn · Space to talk</p>
       <div class="world-controls" id="crossing-controls" hidden>
         <button type="button" class="copy" id="crossing-request">Press crossing button</button>
         <p id="crossing-status" role="status"></p>
@@ -1569,12 +1569,12 @@
     const worldView = document.getElementById("world-view");
     const worldBoard = document.getElementById("world-board");
     const streetCanvas = document.getElementById("street-view");
-    const street = streetCanvas.getContext("2d");
+    const street = streetCanvas.getContext("2d",{alpha:false,desynchronized:true});
     // Match display pixels while keeping projection and input in 900 x 520 units.
     function fitStreetCanvas() {
       const bounds = streetCanvas.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
-      const scale = Math.min(2.5, Math.max(1, devicePixelRatio * Math.max(bounds.width/900, bounds.height/520)));
+      const scale = Math.min(1.75, Math.max(1, devicePixelRatio * Math.max(bounds.width/900, bounds.height/520)));
       const width = Math.round(900*scale), height = Math.round(520*scale);
       if (streetCanvas.width !== width || streetCanvas.height !== height) {
         streetCanvas.width = width;
@@ -1582,7 +1582,7 @@
       }
       street.setTransform(width/900,0,0,height/520,0,0);
       street.imageSmoothingEnabled = true;
-      street.imageSmoothingQuality = "high";
+      street.imageSmoothingQuality = "low";
     }
     new ResizeObserver(() => {
       if (!worldView.hidden) {
@@ -1807,7 +1807,7 @@
     const walkingKeys = new Set();
     const walkingDirections = {
       ArrowLeft: "turnLeft", ArrowRight: "turnRight", ArrowUp: "up", ArrowDown: "down",
-      a: "arcLeft", d: "arcRight", w: "up", s: "down", q: "turnLeft", e: "turnRight"
+      a: "strafeLeft", d: "strafeRight", w: "up", s: "down", q: "turnLeft", e: "turnRight"
     };
     let visitDistrict = "";
     let festivalPlaying = false;
@@ -2157,33 +2157,33 @@
     function advanceWalk(time, seconds, tap) {
       const directions = tap ? new Set([tap]) : new Set(Array.from(walkingKeys, key => walkingDirections[key]));
       if (!tap) for (const pointer of heldPointers.values()) directions.add(pointer.direction);
-      const left = directions.has("turnLeft") || directions.has("arcLeft");
-      const right = directions.has("turnRight") || directions.has("arcRight");
-      const arc = directions.has("arcLeft") || directions.has("arcRight");
-      const keyboardForward = directions.has("up") || directions.has("down")
-        ? Number(directions.has("up")) - Number(directions.has("down")) : arc ? .62 : 0;
-      const ahead = keyboardForward || moveTouch?.ahead || 0;
-      const lateral = moveTouch?.side || 0;
+      const axis=(positive,negative)=>Number(directions.has(positive))-Number(directions.has(negative));
+      const turn=axis("turnRight","turnLeft");
+      const ahead=axis("up","down") || moveTouch?.ahead || 0;
+      const lateral=axis("strafeRight","strafeLeft") || moveTouch?.side || 0;
       const magnitude = Math.max(1,Math.hypot(ahead,lateral));
       const forward = ahead/magnitude;
       const sideways = lateral/magnitude*(indoorRoom ? 3.7 : 6.9);
       const target = forward * (bike ? 22 : indoorRoom ? 3.7 : 6.9) * (forward < 0 ? .8 : 1);
       // Ease into a stride, but stop on release without sliding.
-      const ease = 1-Math.exp(-seconds*17);
+      const ease = 1-Math.exp(-seconds*21);
       walkSpeed = !target && !bike ? 0 : walkSpeed+(target-walkSpeed)*ease;
       sideSpeed = !sideways || bike ? 0 : sideSpeed+(sideways-sideSpeed)*ease;
-      const steering = (Number(right)-Number(left))*(arc ? 1.6 : 1.9) + (bike ? lateral*1.9 : 0);
-      turnSpeed = steering ? turnSpeed+(steering-turnSpeed)*ease : 0;
+      const steering = Math.max(-1,Math.min(1,turn+(bike ? lateral : 0)))*1.9;
+      turnSpeed += (steering-turnSpeed)*(1-Math.exp(-seconds*(steering ? 16 : 42)));
+      if (Math.abs(turnSpeed)<.005) turnSpeed=0;
       // Pointer events can arrive in bursts. Apply their accumulated angle over time.
-      const yaw = Math.sign(pendingYaw)*Math.min(4.8*seconds,Math.abs(pendingYaw)*(1-Math.exp(-seconds*22)));
+      const yaw = Math.sign(pendingYaw)*Math.min(6*seconds,Math.abs(pendingYaw)*(1-Math.exp(-seconds*32)));
       pendingYaw -= yaw;
       if (Math.abs(pendingYaw)<.0002) pendingYaw=0;
       if (!yaw && !sideSpeed && Math.abs(walkSpeed)<.015 && !turnSpeed) return false;
-      player.angle += turnSpeed*seconds + yaw;
+      const rotation = turnSpeed*seconds+yaw;
+      const heading = player.angle+rotation*.5;
+      player.angle += rotation;
       const distance = walkSpeed*seconds;
       const strafe = sideSpeed*seconds;
-      const x = player.x + Math.sin(player.angle)*distance + Math.cos(player.angle)*strafe;
-      const y = player.y - Math.cos(player.angle)*distance + Math.sin(player.angle)*strafe;
+      const x = player.x + Math.sin(heading)*distance + Math.cos(heading)*strafe;
+      const y = player.y - Math.cos(heading)*distance + Math.sin(heading)*strafe;
       if (indoorRoom) {
         walkInside(x,y);
         return true;
@@ -2617,7 +2617,8 @@
     function drawSolids(faces, toCamera, toScreen = project, winding = 1) {
       const visible=[];
       for(const [points,color,shade] of faces) {
-        const relative=clipNearCamera(points.map(toCamera),.62);
+        const view=points.map(toCamera);
+        const relative=view.every(p=>p.depth>=.62)?view:clipNearCamera(view,.62);
         if(relative.length<3) continue;
         const projected=relative.map(toScreen);
         let area=0;
@@ -2837,7 +2838,7 @@
       }
       // At street distances a face spans only a few pixels. Project the same
       // stride and joints without sorting hundreds of subpixel polygons.
-      if(center.depth>19 && !action) {
+      if(center.depth>(action ? 15 : 9)) {
         const {skin,hair,torso,pants}=personColors(identity,look,dancing);
         const size=height*460/center.depth;
         const point=(...xyz)=>{
@@ -2858,7 +2859,7 @@
         roundShape(hx,hy,size*.067,size*.08,skin);
         roundShape(hx,hy-size*.044,size*.07,size*.045,hair);
       } else {
-        drawSolids(personMesh(identity,look,cycle,strength,center.depth<10,look==="seated",dancing,talking,action),local,project,-1);
+        drawSolids(personMesh(identity,look,cycle,strength,center.depth<6.5,look==="seated",dancing,talking,action),local,project,-1);
       }
       street.restore();
     }
@@ -2930,7 +2931,11 @@
         }
         surface([[sideFace,y-2,floor],[sideFace,y+2,floor],[sideFace,y+2,floor+1],[sideFace,y-2,floor+1]], lit);
       }
-      if (Math.hypot(x-player.x,y-player.y)>76) return;
+      const range=Math.hypot(x-player.x,y-player.y);
+      if (range>54) {
+        surface([[visibleSide,y-3,3],[visibleSide,y+3,3],[visibleSide,y+3,5],[visibleSide,y-3,5]],city?"#ed82ab":"#edba7f");
+        return;
+      }
       surface([[visibleSide,y-1.5,0],[visibleSide,y+1.5,0],[visibleSide,y+1.5,2.5],[visibleSide,y-1.5,2.5]], id === "station" ? "#b2f4eb" : "#ffda91", edge);
       if (japanese && ["food","omurice","tea","mochi","homemade"].includes(id)) {
         for (const side of [-1,1]) {
@@ -2945,7 +2950,7 @@
           surface([[x+bay+slat,face,.65],[x+bay+slat+.075,face,.65],[x+bay+slat+.075,face,2.4],[x+bay+slat,face,2.4]], "#66515d");
         }
       }
-      if (windowFoods[id] && japanese) {
+      if (windowFoods[id] && japanese && range<28) {
         const offset = player.x > x ? 1 : -1;
         const windowX = x + place.halfWidth * offset;
         for (const bay of [-2.6,2.6]) {
@@ -3000,7 +3005,7 @@
           drawFood("mochi",at.x,at.y,Math.min(70,at.scale*1.9),1);
         }
       }
-      if (japanese) shopStreetDecor(place,visibleSide);
+      if (japanese && range<29) shopStreetDecor(place,visibleSide);
       if(city) {
         const ads=[["月雲ソーダ","#4a659e"],["星窓アニメ","#995383"],["まる福ごはん","#b96749"],
           ["青波モーター","#497d88"],["夜風ストリート","#76538d"],["今夜の新作","#a34d68"]];
@@ -3167,22 +3172,36 @@
     }
 
 
+    // Rasterize lettering once, then scale the same texture as the camera moves.
+    const signTextures=new Map();
     function signText(text, location, color, size, width) {
-      const point = cameraPoint(location);
-      if (point.depth <= 2 || point.depth >= 68) return;
-      const label = project(point);
-      street.fillStyle = color;
-      const maxWidth = Math.min(188,label.scale*width);
-      const fontSize = Math.min(36, label.scale*size, maxWidth/Math.max(1,Array.from(text).length)*1.32);
-      if (fontSize*streetCanvas.width/900 < 7) return;
-      street.font = "bold " + fontSize + 'px "Yu Gothic", Meiryo, sans-serif';
-      street.textAlign = "center";
-      street.textBaseline = "middle";
-      street.lineWidth = Math.max(1,fontSize*.10);
-      street.strokeStyle = "#2a183acc";
-      street.strokeText(text,label.x,label.y,maxWidth);
-      street.fillText(text,label.x,label.y,maxWidth);
-      street.textBaseline = "alphabetic";
+      const point=cameraPoint(location);
+      if(point.depth<=2 || point.depth>=68 || Math.abs(point.x)>point.depth+width*.5) return;
+      const label=project(point);
+      if(label.y < -30 || label.y>550) return;
+      const maxWidth=Math.min(188,label.scale*width);
+      const fontSize=Math.min(36,label.scale*size,maxWidth/Math.max(1,Array.from(text).length)*1.32);
+      if(fontSize*streetCanvas.width/900<7) return;
+      const key=color+text;
+      let image=signTextures.get(key);
+      if(!image) {
+        image=document.createElement("canvas");
+        const ctx=image.getContext("2d");
+        const font='bold 48px "Yu Gothic", Meiryo, sans-serif';
+        ctx.font=font;
+        image.width=Math.ceil(ctx.measureText(text).width)+12;
+        image.height=72;
+        ctx.font=font;
+        ctx.textBaseline="middle";
+        ctx.lineWidth=5;
+        ctx.strokeStyle="#2a183acc";
+        ctx.strokeText(text,6,36);
+        ctx.fillStyle=color;
+        ctx.fillText(text,6,36);
+        signTextures.set(key,image);
+      }
+      const w=Math.min(maxWidth,image.width*fontSize/48);
+      street.drawImage(image,label.x-w/2,label.y-fontSize*.75,w,fontSize*1.5);
     }
 
     function drawStreetWires() {
@@ -4089,7 +4108,7 @@
       const seconds = Math.min(.085, Math.max(0, (time - (lastMotionFrame ?? time))/1000));
       lastMotionFrame = Math.max(time,lastMotionFrame ?? time);
       if (!seconds || !canWalk()) return;
-      const steps = Math.ceil(seconds*60);
+      const steps = Math.ceil(seconds*120);
       const dt = seconds/steps;
       for (let i=0; i<steps && canWalk(); i++) {
         const {x,y} = player;
@@ -4162,11 +4181,17 @@
       streetQuad(150,36,2.05,.16,"#fff2db");
       streetQuad(150,82,98,16,"#555b66");
       for(const side of [-1,1]) {
-        for(let y=3;y<96;y+=3) {
-          if(y>73&&y<91)continue;
-          for(let row=0;row<7;row++) {
-            const x=150+side*(11.75+row*1.45);
-            streetQuad(x,y,1.39,2.92,["#c9c4cc","#d9d3d4","#bfbac8"][(y+row)%3],0,.105);
+        // Continuous pavement strips retain the curb at a distance. Only
+        // project paving seams where the player can distinguish them.
+        for(let row=0;row<7;row++) {
+          const x=150+side*(11.75+row*1.45);
+          const color=["#c9c4cc","#d9d3d4","#bfbac8"][row%3];
+          streetQuad(x,37.5,1.44,72,color,0,.105);
+          streetQuad(x,93,1.44,3,color,0,.105);
+          if(Math.abs(x-player.x)>16) continue;
+          for(let y=3;y<=93;y+=3) {
+            if((y>73&&y<91)||Math.abs(y-player.y)>16)continue;
+            streetQuad(x,y-1.48,1.44,.04,"#998fa2",0,.106);
             streetQuad(x+.19,y+.13,.036,1.92,"#eae0e199",.42,.107);
           }
         }
@@ -4207,6 +4232,7 @@
     function paintCityVehicle(car,x,y) {
       const [brand,color,width,length,height]=carStyles[car.style];
       const faces=[], face=1;
+      const nearby=Math.hypot(x-player.x,y-player.y)<20;
       const bus=height>2;
       solidBox(faces,0,0,.23,width,length,bus?height-.25:.72,color);
       if(!bus) {
@@ -4225,6 +4251,10 @@
       for(const side of [-1,1]) {
         for(const end of [-1,1]){
           const wheelX=side*width*.48,wheelY=end*length*.30;
+          if (!nearby) {
+            solidBox(faces,wheelX,wheelY,.02,.22,.52,.54,"#26283b");
+            continue;
+          }
           solidTube(faces,[wheelX-.11,wheelY,.29],[wheelX+.11,wheelY,.29],.29,.29,"#26283b",10);
           solidTube(faces,[wheelX-.12,wheelY,.29],[wheelX+.12,wheelY,.29],.15,.15,"#9ea4b5",8);
         }
@@ -4277,7 +4307,8 @@
       const letters=Array.from(label);
       const height=Math.max(2.2,letters.length*.47+.58);
       const center=cameraPoint([x,y,z]);
-      if(center.depth < -.55 || Math.abs(center.x)>center.depth+2) return;
+      if(center.depth < -.55 || center.depth>40 || Math.abs(center.x)>center.depth+2 ||
+        z-height*.5>1.7+(center.depth+1)*.52) return;
       const faces=[];
       solidBox(faces,wall+side*.68,y,z+height*.39,1.39,.16,.12,"#5d5673");
       solidBox(faces,x,y,z-height/2,.38,1.04,height,"#32284f");
@@ -4285,8 +4316,6 @@
       drawSolids(faces,cameraPoint);
       const faceX=x+(player.x<x?-.22:.22);
       street.save();
-      street.shadowColor=glow;
-      street.shadowBlur=13;
       letters.forEach((letter,index)=>{
         const location=[faceX,y,z+(letters.length/2-index-.5)*.47];
         signText(letter,location,glow,.53,.77);
@@ -4298,7 +4327,8 @@
     function paintAd(x,y,z,label,color,size,product=0,projecting=false,standing=false,boardHeight) {
       const height=boardHeight ?? (standing?2.08:size*(projecting?.56:.58));
       const center=cameraPoint([x,y,z]);
-      if(center.depth < -size || Math.abs(center.x)>center.depth+size*1.4) return;
+      if(center.depth < -size || Math.abs(center.x)>center.depth+size*1.4 ||
+         z-height*.5>1.7+(center.depth+size*.55)*.52) return;
       const thickness=projecting?.46:.26;
       const depthSide=projecting?(player.x<x?-1:1):(player.y<y?-1:1);
       const faces=[];
@@ -4318,7 +4348,7 @@
         const pixels = Math.max(Math.abs(b.x-a.x),Math.abs(d.y-a.y),Math.abs(c.y-b.y))*streetCanvas.width/900;
         const poster = posterTexture(product,pixels);
         // Vertical slices follow the sign's perspective without a diagonal seam.
-        const strips=Math.min(24,1+Math.floor(Math.abs(a.scale-b.scale)*height/3));
+        const strips=Math.min(12,1+Math.floor(Math.abs(a.scale-b.scale)*height/6));
         const edge=(left,right,t)=>project({
           x:left.x+(right.x-left.x)*t, depth:left.depth+(right.depth-left.depth)*t, height:left.height
         });
@@ -5049,9 +5079,9 @@
     }
 
     function startThumb(event) {
-      if ((event.pointerType==="mouse" && (event.currentTarget!==stick || event.button!==0)) || !canWalk()) return;
+      if (event.button!==0 || !canWalk()) return;
       const pad = stick.getBoundingClientRect();
-      const left = event.currentTarget===stick || event.clientX<innerWidth/2;
+      const left = event.currentTarget===stick || (event.pointerType!=="mouse" && event.clientX<innerWidth/2);
       if (left ? moveTouch || !pad.width : lookTouch) return;
       event.preventDefault();
       updateWalking(performance.now());
@@ -5077,7 +5107,8 @@
       if (event.pointerId===moveTouch?.id) {
         dragStick(event);
       } else if (event.pointerId===lookTouch?.id) {
-        const delta = (event.clientX-lookTouch.x)*Math.PI/Math.min(650,innerWidth*.84);
+        const sensitivity = event.pointerType==="mouse" ? .004 : Math.PI/Math.min(650,innerWidth*.84);
+        const delta = (event.clientX-lookTouch.x)*sensitivity;
         if (delta*pendingYaw<0) pendingYaw=0;
         pendingYaw = Math.max(-.85,Math.min(.85,pendingYaw+delta));
         lookTouch.x = event.clientX;
