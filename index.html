@@ -550,14 +550,14 @@
       </div>
       <button type="button" class="copy map-open" id="show-world-map">World map</button>
       <div id="thumb-stick" aria-hidden="true"><span></span></div>
-      <span id="look-hint">Swipe here to turn ↔</span>
+      <span id="look-hint">Swipe to look around</span>
       <div class="world-controls" id="world-controls">
         <button type="button" class="copy" data-move="turnLeft" aria-label="Turn left">←</button>
         <button type="button" class="copy" data-move="up" aria-label="Walk up">↑</button>
         <button type="button" class="copy" data-move="down" aria-label="Walk down">↓</button>
         <button type="button" class="copy" data-move="turnRight" aria-label="Turn right">→</button>
       </div>
-      <p class="shop-translation" id="world-controls-hint">WASD to move · Drag or ←/→ to turn · Space to talk</p>
+      <p class="shop-translation" id="world-controls-hint">WASD move · Drag to look · I/K up/down · R center · Space talk</p>
       <div class="world-controls" id="crossing-controls" hidden>
         <button type="button" class="copy" id="crossing-request">Press crossing button</button>
         <p id="crossing-status" role="status"></p>
@@ -1795,6 +1795,15 @@
     let turnSpeed = 0;
     let sideSpeed = 0;
     let pendingYaw = 0;
+    let pitch=0, targetPitch=0, pitchSin=0, pitchCos=1;
+    function setPitch(angle) {
+      pitch=angle;
+      pitchSin=Math.sin(angle);
+      pitchCos=Math.cos(angle);
+    }
+    function tiltBy(delta) {
+      targetPitch=Math.max(-1.04,Math.min(1.04,targetPitch+delta));
+    }
     const heldPointers = new Map();
     const stick = document.getElementById("thumb-stick");
     const knob = stick.querySelector("span");
@@ -1807,6 +1816,7 @@
     const walkingKeys = new Set();
     const walkingDirections = {
       ArrowLeft: "turnLeft", ArrowRight: "turnRight", ArrowUp: "up", ArrowDown: "down",
+      i: "lookUp", k: "lookDown", r: "level",
       a: "strafeLeft", d: "strafeRight", w: "up", s: "down", q: "turnLeft", e: "turnRight"
     };
     let visitDistrict = "";
@@ -2151,6 +2161,7 @@
       motionDirty = true;
       walkSpeed = 0;
       turnSpeed = sideSpeed = pendingYaw = 0;
+      targetPitch=pitch;
       lastMotionFrame = undefined;
     }
 
@@ -2176,7 +2187,13 @@
       const yaw = Math.sign(pendingYaw)*Math.min(6*seconds,Math.abs(pendingYaw)*(1-Math.exp(-seconds*32)));
       pendingYaw -= yaw;
       if (Math.abs(pendingYaw)<.0002) pendingYaw=0;
-      if (!yaw && !sideSpeed && Math.abs(walkSpeed)<.015 && !turnSpeed) return false;
+      tiltBy(axis("lookUp","lookDown")*seconds*1.35);
+      const tilting=targetPitch!==pitch;
+      if (tilting) {
+        const remaining=targetPitch-pitch;
+        setPitch(Math.abs(remaining)<.0002 ? targetPitch : pitch+remaining*(1-Math.exp(-seconds*26)));
+      }
+      if (!tilting && !yaw && !sideSpeed && Math.abs(walkSpeed)<.015 && !turnSpeed) return false;
       const rotation = turnSpeed*seconds+yaw;
       const heading = player.angle+rotation*.5;
       player.angle += rotation;
@@ -2262,7 +2279,7 @@
       }
     }
 
-    function cameraPoint([x, y, height]) {
+    function horizontalPoint([x, y, height]) {
       const dx = x - player.x;
       const dy = y - player.y;
       const sin = Math.sin(player.angle);
@@ -2270,13 +2287,25 @@
       return { x: dx * cos + dy * sin, depth: dx * sin - dy * cos, height };
     }
 
-    function project(point) {
-      const scale = 460 / point.depth;
+    // Rotate the view before near-plane clipping. Navigation stays on the ground.
+    function cameraPoint(position) {
+      const point=horizontalPoint(position);
+      if (!pitch) return point;
+      const vertical=point.height-eyeHeight();
+      return {x:point.x, depth:point.depth*pitchCos+vertical*pitchSin,
+        height:eyeHeight()+vertical*pitchCos-point.depth*pitchSin};
+    }
+
+    function eyeHeight() {
       const raised = indoorRoom && ((player.x >= 22 && indoorRoom.floor < indoorRoom.plan[2].length-1)
         || (player.x <= 6 && indoorRoom.floor > 0));
       const stepHeight = raised ? .07 * Math.max(0, 12-player.y) * (player.x >= 22 ? 1 : -1) : 0;
-      return { x: 450 + (point.x-footSway) * scale,
-        y: 237 + (1.66 + stepHeight + footLift - point.height) * scale, scale };
+      return 1.66+stepHeight+footLift;
+    }
+
+    function project(point) {
+      const scale=460/point.depth;
+      return {x:450+(point.x-footSway)*scale,y:237+(eyeHeight()-point.height)*scale,scale};
     }
 
     function clipNearCamera(view, near) {
@@ -3236,11 +3265,13 @@
     }
 
     function backdrop(night, seaside) {
+      street.save();
+      street.translate(0,460*pitchSin/pitchCos);
       const sky = street.createLinearGradient(0, 0, 0, 290);
       sky.addColorStop(0, blendColor(blendColor("#547dae","#151a43",night),"#448db9",seaside));
       sky.addColorStop(1, blendColor(blendColor("#ffd4af","#89518a",night),"#b8e8dd",seaside));
       street.fillStyle = sky;
-      street.fillRect(0, 0, 900, 520);
+      street.fillRect(0,-900,900,1420);
       roundShape(674 + night * 36, 75, 32 - night * 9, 32 - night * 9, "#fff3c4");
       const shade = ["#778f8c","#599fb1"];
       roundShape(240, 252, 370, 57, blendColor(shade[0],shade[1],seaside));
@@ -3272,7 +3303,8 @@
         }
       }
       street.globalAlpha = 1;
-      banner(0, 237, 900, 283, blendColor(blendColor("#8ba185","#37405e",night),"#ddc49c",seaside));
+      banner(0,237,900,1200,blendColor(blendColor("#8ba185","#37405e",night),"#ddc49c",seaside));
+      street.restore();
     }
 
     const westernHomes=[
@@ -4063,7 +4095,7 @@
       scenery.map(item=>[Math.hypot(item.x-player.x,item.y-player.y),item])
         .filter(([distance,item])=>{
           if (distance>=132) return false;
-          const at=cameraPoint([item.x,item.y,0]);
+          const at=horizontalPoint([item.x,item.y,0]);
           const margin=item.margin ?? (item.halfWidth ? item.halfWidth+item.halfDepth+8 : 8);
           return at.depth > -margin && Math.abs(at.x)<at.depth+margin*1.5;
         })
@@ -4082,14 +4114,19 @@
     }
 
     function placeShopMarker(place,doorX) {
-      const point=cameraPoint([doorX,place.y+1,0]);
+      const point=horizontalPoint([doorX,place.y+1,0]);
       const distance=Math.hypot(doorX-player.x,place.y+1-player.y);
       if(point.depth<=2||distance>26){
         place.button.hidden=true;
         return;
       }
-      const roof=project({...point,height:place.id==="scramble"||place.id==="plaza"?4.4:
-        place.id==="vendor"?3.55:place.height+1.7});
+      const height=place.id==="scramble"||place.id==="plaza"?4.4:place.id==="vendor"?3.55:place.height+1.7;
+      const anchor=cameraPoint([doorX,place.y+1,height]);
+      if(anchor.depth<.62 || pitch<-.45) {
+        place.button.hidden=true;
+        return;
+      }
+      const roof=project(anchor);
       place.button.hidden=roof.x<42||roof.x>858;
       if(!place.button.hidden){
         const lane=place.order%3;
@@ -4308,7 +4345,7 @@
       const height=Math.max(2.2,letters.length*.47+.58);
       const center=cameraPoint([x,y,z]);
       if(center.depth < -.55 || center.depth>40 || Math.abs(center.x)>center.depth+2 ||
-        z-height*.5>1.7+(center.depth+1)*.52) return;
+        center.height-height*.5>1.7+(center.depth+1)*.52) return;
       const faces=[];
       solidBox(faces,wall+side*.68,y,z+height*.39,1.39,.16,.12,"#5d5673");
       solidBox(faces,x,y,z-height/2,.38,1.04,height,"#32284f");
@@ -4328,7 +4365,7 @@
       const height=boardHeight ?? (standing?2.08:size*(projecting?.56:.58));
       const center=cameraPoint([x,y,z]);
       if(center.depth < -size || Math.abs(center.x)>center.depth+size*1.4 ||
-         z-height*.5>1.7+(center.depth+size*.55)*.52) return;
+         center.height-height*.5>1.7+(center.depth+size*.55)*.52) return;
       const thickness=projecting?.46:.26;
       const depthSide=projecting?(player.x<x?-1:1):(player.y<y?-1:1);
       const faces=[];
@@ -4350,7 +4387,7 @@
         // Vertical slices follow the sign's perspective without a diagonal seam.
         const strips=Math.min(12,1+Math.floor(Math.abs(a.scale-b.scale)*height/6));
         const edge=(left,right,t)=>project({
-          x:left.x+(right.x-left.x)*t, depth:left.depth+(right.depth-left.depth)*t, height:left.height
+          x:left.x+(right.x-left.x)*t, depth:left.depth+(right.depth-left.depth)*t, height:left.height+(right.height-left.height)*t
         });
         street.save();
         for(let i=0;i<strips;i++){
@@ -4359,7 +4396,7 @@
           const bottom=edge(view[3],view[2],(i+.5)/strips);
           if(Math.abs(end.x-start.x)<.01) continue;
           street.save();
-          street.transform(end.x-start.x,end.y-start.y,0,bottom.y-(start.y+end.y)/2,start.x,start.y);
+          street.transform(end.x-start.x,end.y-start.y,bottom.x-(start.x+end.x)/2,bottom.y-(start.y+end.y)/2,start.x,start.y);
           street.drawImage(poster,poster.width*i/strips,0,poster.width/strips,poster.height,
             0,0,1+Math.min(.05,.45/Math.abs(end.x-start.x)),1);
           street.restore();
@@ -4885,6 +4922,7 @@
 
 
     function showWorld() {
+      setPitch(0);
       fitStreetCanvas();
       stopWalking();
       closeShop(false);
@@ -5030,6 +5068,8 @@
           label.addEventListener("click", () => {
             closeShop(false);
             dismissNeighbor();
+            setPitch(0);
+            targetPitch=0;
             if(place.id==="scramble") {
               player.angle=.55;
               setPlayer(131,94);
@@ -5096,7 +5136,7 @@
         stick.style.transform = `translate(${x-cx}px,${y-cy}px)`;
         dragStick(event);
       } else {
-        lookTouch = {id:event.pointerId,x:event.clientX};
+        lookTouch = {id:event.pointerId,x:event.clientX,y:event.clientY};
         lookHint.hidden = true;
       }
       worldView.focus({preventScroll:true});
@@ -5111,6 +5151,8 @@
         const delta = (event.clientX-lookTouch.x)*sensitivity;
         if (delta*pendingYaw<0) pendingYaw=0;
         pendingYaw = Math.max(-.85,Math.min(.85,pendingYaw+delta));
+        tiltBy((lookTouch.y-event.clientY)*sensitivity*.84);
+        lookTouch.y = event.clientY;
         lookTouch.x = event.clientX;
         motionDirty = true;
       }
@@ -5122,7 +5164,7 @@
         centerStick();
       }
       if (event.pointerId===lookTouch?.id) {
-        if (event.type!=="pointerup") pendingYaw=0;
+        if (event.type!=="pointerup") { pendingYaw=0; targetPitch=pitch; }
         lookTouch = undefined;
       }
     }
@@ -5185,7 +5227,7 @@
       const destinations=streetPlaces.map(place=>({...place,reach:place.id==="vendor"?7:5.5}));
       const closest=[...people,...destinations].map(target=>({
         target,distance:Math.hypot(target.x-player.x,target.y-player.y),
-        facing:cameraPoint([target.x,target.y,0])
+        facing:horizontalPoint([target.x,target.y,0])
       })).filter(({target,distance,facing})=>distance<=target.reach&&facing.depth>0.15)
         .sort((a,b)=>a.distance-b.distance)[0]?.target;
       if(closest){
@@ -5213,7 +5255,8 @@
         event.preventDefault();
         if (walkingKeys.has(key)) return;
         updateWalking(performance.now());
-        if (canWalk()) walkingKeys.add(key);
+        if (key==="r") targetPitch=0;
+        else if (canWalk()) walkingKeys.add(key);
       }
     });
     window.addEventListener("keyup", event => {
